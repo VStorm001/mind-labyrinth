@@ -16,9 +16,13 @@
   function loadPrefs() {
     try {
       const p = JSON.parse(localStorage.getItem(PREF_KEY) || "{}");
-      return { theme: p.theme === "dark" ? "dark" : "light", soundOn: p.soundOn !== false };
+      return {
+        theme: p.theme === "dark" ? "dark" : "light",
+        soundOn: p.soundOn !== false,
+        largeText: p.largeText === true
+      };
     } catch {
-      return { theme: "light", soundOn: true };
+      return { theme: "light", soundOn: true, largeText: false };
     }
   }
 
@@ -113,8 +117,21 @@
 
   function applyTheme() {
     document.documentElement.setAttribute("data-theme", prefs.theme);
+    document.documentElement.setAttribute("data-text", prefs.largeText ? "large" : "normal");
     document.getElementById("themeLabel").textContent = prefs.theme === "dark" ? "淺色" : "深色";
     document.getElementById("soundBtn").textContent = prefs.soundOn ? "🔊" : "🔇";
+    const fontLbl = document.getElementById("fontLabel");
+    if (fontLbl) fontLbl.textContent = prefs.largeText ? "標準" : "大字";
+    const wFont = document.getElementById("welcomeFontBtn");
+    if (wFont) wFont.textContent = prefs.largeText ? "字體：大字（點此切回標準）" : "字體：標準（點此切換大字）";
+  }
+
+  function toggleLargeText() {
+    prefs.largeText = !prefs.largeText;
+    savePrefs();
+    applyTheme();
+    sfx("click");
+    toast(prefs.largeText ? "已切換為大字體版本" : "已切回標準字體");
   }
 
   function renderTelemetry() {
@@ -800,6 +817,8 @@
       applyTheme();
       if (prefs.soundOn) sfx("click");
     });
+    document.getElementById("fontBtn").addEventListener("click", toggleLargeText);
+    document.getElementById("welcomeFontBtn").addEventListener("click", toggleLargeText);
     document.getElementById("themeBtn").addEventListener("click", () => {
       prefs.theme = prefs.theme === "dark" ? "light" : "dark";
       savePrefs();
@@ -821,6 +840,8 @@
         prefs.soundOn = !prefs.soundOn;
         savePrefs();
         applyTheme();
+      } else if (e.key === "f" || e.key === "F") {
+        toggleLargeText();
       } else if (run && run.screen === "combat") {
         if (e.key === "e" || e.key === "E" || e.key === " ") {
           e.preventDefault();

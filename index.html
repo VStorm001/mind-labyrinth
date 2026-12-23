@@ -45,6 +45,7 @@
         <span class="new-word">新局</span>
         <span class="new-icon" aria-hidden="true">↺</span>
       </button>
+      <button id="tutBtn" class="ef-cmd-icon ef-cut-sm" type="button" aria-label="開啟教學" title="教學模式">？</button>
       <button id="soundBtn" class="ef-cmd-icon ef-cut-sm" type="button" aria-label="切換音效" title="切換音效 (M)">🔊</button>
       <button id="themeBtn" class="ef-cmd-btn ef-cut-sm" type="button" aria-label="切換淺色或深色主題">
         <span id="themeLabel">深色</span>
@@ -166,6 +167,7 @@
         </div>
         <div class="welcome-actions">
           <button id="startRunBtn" class="ef-btn ef-btn-primary ef-btn-lg ef-cut-btn" type="button">開始挑戰 →</button>
+          <button id="startTutorialBtn" class="ef-btn ef-btn-lg" type="button">教學模式</button>
           <button id="resumeRunBtn" class="ef-btn ef-btn-lg ef-cut-btn hidden" type="button">繼續上次進度</button>
           <button id="welcomeFontBtn" class="ef-btn ef-btn-lg" type="button" aria-label="切換大字體版本">字體：標準 → 切換大字</button>
         </div>
@@ -173,6 +175,7 @@
     </div>
   </div>
 
+  <div id="tutorialBar" class="tutorial-bar hidden" role="dialog" aria-live="polite"></div>
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <script src="./js/data.js" defer></script>

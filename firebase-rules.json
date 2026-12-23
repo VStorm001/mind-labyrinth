@@ -17,7 +17,10 @@
           ".validate": "newData.isString() && newData.val().length <= 16"
         },
         "status": {
-          ".validate": "newData.isString() && (newData.val() === 'lobby' || newData.val() === 'map' || newData.val() === 'combat' || newData.val() === 'victory' || newData.val() === 'defeat')"
+          ".validate": "newData.isString() && (newData.val() === 'lobby' || newData.val() === 'map' || newData.val() === 'combat' || newData.val() === 'event' || newData.val() === 'victory' || newData.val() === 'defeat')"
+        },
+        "difficulty": {
+          ".validate": "newData.isString() && (newData.val() === 'normal' || newData.val() === 'hard' || newData.val() === 'extreme')"
         },
         "floor": {
           ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5"
@@ -33,10 +36,10 @@
             ".validate": "newData.isString() && newData.val().length <= 24"
           },
           "enemyHp": {
-            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 500"
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 800"
           },
           "enemyMaxHp": {
-            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 500"
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 800"
           },
           "enemyStr": {
             ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 50"

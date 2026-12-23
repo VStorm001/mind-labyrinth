@@ -1463,3 +1463,260 @@ body.has-tutorial .app-shell { padding-bottom: max(150px, calc(130px + env(safe-
 }
 :root[data-text="large"] .prep-card strong { font-size: 22px; }
 :root[data-text="large"] .prep-card p { font-size: 15.5px; }
+
+/* v13: 互動反饋與打擊感動畫（卡牌飛行、閃白後仰、破盾/穿透、血條殘條、狂暴、連段、隊友支援） */
+.coop-kick-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 800;
+  border: 1.5px solid #dc2626;
+  border-radius: 999px;
+  background: transparent;
+  color: #dc2626;
+  cursor: pointer;
+}
+.coop-kick-btn:hover { background: #dc2626; color: #fff; }
+.coop-mate-kick {
+  padding: 0 5px;
+  margin-left: 2px;
+  font-size: 11px;
+  font-weight: 900;
+  border: none;
+  border-radius: 50%;
+  background: rgba(220, 38, 38, 0.14);
+  color: #b91c1c;
+  cursor: pointer;
+}
+
+.play-card {
+  transition: transform 120ms var(--snap), box-shadow 120ms var(--snap), opacity 120ms ease;
+  will-change: transform;
+}
+.play-card:not(.unplayable):not(:disabled):active {
+  transform: translateY(3px) scale(0.96);
+  box-shadow: 0 1px 0 var(--sb-shadow);
+}
+.play-card.card-launching {
+  animation: cardLaunch 170ms cubic-bezier(0.2, 0.9, 0.2, 1) forwards;
+  pointer-events: none;
+  z-index: 20;
+}
+@keyframes cardLaunch {
+  0% { transform: translateY(0) scale(1); opacity: 1; }
+  45% { transform: translateY(-28px) scale(1.06); opacity: 0.95; }
+  100% { transform: translateY(-76px) scale(0.82); opacity: 0; }
+}
+
+.hp-track { position: relative; overflow: hidden; }
+.hp-ghost {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(255, 255, 255, 0.72);
+  border-radius: inherit;
+  transition: width 460ms ease-out;
+  pointer-events: none;
+}
+
+.enemy-panel { position: relative; overflow: visible; }
+.enemy-panel.heavy-shake { animation: heavyShake 340ms cubic-bezier(0.36, 0.07, 0.19, 0.97); }
+.enemy-panel.rage-flash {
+  box-shadow: 0 0 0 4px #ef4444, 0 8px 0 var(--sb-shadow);
+  animation: ragePulse 620ms ease-out;
+}
+.enemy-panel.enemy-lunge .creature-svg { animation: enemyLunge 360ms cubic-bezier(0.25, 0.85, 0.3, 1); }
+.enemy-panel.hit-flash .creature-svg { animation: hitFlash 240ms ease-out; }
+.enemy-panel.hit-heavy .creature-svg { animation: hitRecoil 320ms cubic-bezier(0.2, 0.9, 0.2, 1); }
+
+@keyframes heavyShake {
+  0%, 100% { transform: translateX(0); }
+  15% { transform: translate(-10px, 2px); }
+  32% { transform: translate(10px, -2px); }
+  50% { transform: translate(-7px, 1px); }
+  70% { transform: translate(6px, -1px); }
+}
+@keyframes ragePulse {
+  0% { filter: brightness(1.35) saturate(1.5); transform: scale(1.02); }
+  50% { filter: brightness(1.1); transform: scale(1.01); }
+  100% { filter: brightness(1); transform: scale(1); }
+}
+@keyframes enemyLunge {
+  0% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(20px) scale(1.14); }
+  70% { transform: translateY(-4px) scale(0.97); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes hitFlash {
+  0% { filter: brightness(2.6) contrast(1.2); transform: translateX(0); }
+  40% { filter: brightness(1.4); transform: translateX(8px) rotate(4deg); }
+  100% { filter: brightness(1); transform: translateX(0); }
+}
+@keyframes hitRecoil {
+  0% { filter: brightness(3) saturate(0.2); transform: translateX(0) scale(1); }
+  30% { filter: brightness(1.6); transform: translateX(14px) scale(0.88) rotate(8deg); }
+  65% { transform: translateX(-6px) scale(1.03) rotate(-3deg); }
+  100% { filter: brightness(1); transform: translateX(0) scale(1); }
+}
+
+/* 疊在敵人與玩家上的瞬發 VFX 層 */
+.vfx-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 12;
+}
+.vfx-slash {
+  width: 118px;
+  height: 118px;
+  animation: slashSweep 280ms cubic-bezier(0.15, 0.9, 0.25, 1) forwards;
+}
+@keyframes slashSweep {
+  0% { opacity: 0; transform: scale(0.6) rotate(-18deg); }
+  30% { opacity: 1; transform: scale(1.12) rotate(0deg); }
+  100% { opacity: 0; transform: scale(1.25) rotate(6deg); }
+}
+.vfx-ring {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  border: 6px solid #3b82f6;
+  animation: ringBurst 420ms ease-out forwards;
+}
+.vfx-ring.heal { border-color: #10b981; }
+.vfx-ring.cleanse { border-color: #f59e0b; }
+.vfx-ring.break { border-color: #60a5fa; border-style: dashed; }
+@keyframes ringBurst {
+  0% { opacity: 0.95; transform: scale(0.45); }
+  100% { opacity: 0; transform: scale(1.75); }
+}
+
+.player-hud { position: relative; overflow: visible; }
+.player-hud.hurt-flash {
+  box-shadow: 0 0 0 4px #ef4444, 0 5px 0 var(--sb-shadow);
+  animation: heavyShake 280ms ease-out;
+}
+.player-hud.heal-glow {
+  box-shadow: 0 0 0 4px #10b981, 0 5px 0 var(--sb-shadow);
+  animation: softGlow 460ms ease-out;
+}
+.player-hud.shield-glow {
+  box-shadow: 0 0 0 4px #3b82f6, 0 5px 0 var(--sb-shadow);
+  animation: softGlow 420ms ease-out;
+}
+.player-hud.cleanse-glow {
+  box-shadow: 0 0 0 4px #f59e0b, 0 5px 0 var(--sb-shadow);
+  animation: softGlow 440ms ease-out;
+}
+@keyframes softGlow {
+  0% { transform: scale(1.015); filter: brightness(1.12); }
+  100% { transform: scale(1); filter: brightness(1); }
+}
+
+/* 強化多色飄字 */
+.float-stack {
+  position: absolute;
+  top: 8px;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+  z-index: 16;
+}
+.float-pop {
+  font-family: var(--ef-font-ui);
+  font-size: 18px;
+  font-weight: 900;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 2.5px solid var(--sb-border);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.25);
+  animation: popRise 760ms cubic-bezier(0.2, 0.9, 0.25, 1) forwards;
+}
+.float-pop.dmg { background: #ef4444; color: #fff; font-size: 21px; }
+.float-pop.pierce { background: #f59e0b; color: #1f1608; font-size: 22px; }
+.float-pop.blkbrk { background: #2563eb; color: #fff; }
+.float-pop.mate { background: #0f766e; color: #fff; font-size: 15px; }
+.float-pop.shield { background: #3b82f6; color: #fff; }
+.float-pop.heal { background: #10b981; color: #fff; }
+.float-pop.cleanse { background: #fbbf24; color: #1f1608; }
+.float-pop.combo { background: #7c3aed; color: #fff; font-size: 16px; }
+.float-pop.self { background: #dc2626; color: #fff; font-size: 20px; }
+.float-pop.blocked { background: #1d4ed8; color: #fff; }
+.float-pop.rage { background: #991b1b; color: #fde68a; font-size: 20px; }
+@keyframes popRise {
+  0% { opacity: 0; transform: translateY(10px) scale(0.75); }
+  20% { opacity: 1; transform: translateY(-2px) scale(1.12); }
+  72% { opacity: 1; transform: translateY(-16px) scale(1); }
+  100% { opacity: 0; transform: translateY(-32px) scale(0.92); }
+}
+
+.stat-chip.combo-pop { animation: comboBump 260ms var(--snap); }
+@keyframes comboBump {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.24); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play-card.card-launching,
+  .enemy-panel.heavy-shake,
+  .enemy-panel.rage-flash,
+  .enemy-panel.enemy-lunge .creature-svg,
+  .enemy-panel.hit-flash .creature-svg,
+  .enemy-panel.hit-heavy .creature-svg,
+  .vfx-slash,
+  .vfx-ring,
+  .player-hud.hurt-flash,
+  .player-hud.heal-glow,
+  .player-hud.shield-glow,
+  .player-hud.cleanse-glow,
+  .float-pop,
+  .stat-chip.combo-pop { animation: none !important; }
+  .hp-ghost { transition: none !important; }
+}
+
+/* 精簡單行頂端列 + 選單彈窗 */
+.menu-modal { max-width: 360px; }
+.menu-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.menu-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 68px;
+  padding: 10px 12px;
+  border: 2.5px solid var(--sb-border);
+  border-radius: var(--r-md);
+  background: var(--sb-surface);
+  color: var(--sb-ink);
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--sb-shadow);
+  transition: transform 100ms var(--snap), background 100ms var(--snap);
+}
+.menu-item:hover { background: var(--sb-qst-bg); transform: translateY(-1px); }
+.menu-item:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--sb-shadow); }
+.menu-item strong { font-size: 16px; font-weight: 900; }
+.menu-item span { font-size: 11.5px; color: var(--sb-ink-2); }
+.menu-item-wide {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  gap: 8px;
+  min-height: 52px;
+  font-size: 15px;
+  font-weight: 800;
+}
+@media (max-width: 560px) {
+  .ef-cmd-bar { flex-wrap: nowrap; gap: 8px; padding: 8px 10px; }
+  .ef-cmd-brand { width: auto; flex: 1; min-width: 0; }
+  .ef-cmd-brand h1 { font-size: 16px; white-space: nowrap; }
+  .ef-cmd-actions { width: auto; flex: 0 0 auto; gap: 6px; }
+  .ef-cmd-btn { flex: 0 0 auto; min-height: 36px; padding: 0 10px; font-size: 12.5px; white-space: nowrap; }
+}

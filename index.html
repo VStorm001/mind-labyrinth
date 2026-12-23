@@ -30,23 +30,15 @@
       </div>
     </div>
     <div class="ef-cmd-actions">
-      <button id="coopBtn" class="ef-cmd-btn ef-cut-sm" type="button" aria-label="多人協力推塔" title="多人協力 (2–4人)">
+      <button id="coopBtn" class="ef-cmd-btn ef-cut-sm" type="button" aria-label="多人協力" title="多人協力">
         <span id="coopLabel">多人</span>
       </button>
-      <button id="fontBtn" class="ef-cmd-btn ef-cut-sm" type="button" aria-label="切換大字體版本" title="切換大字體 (F)">
-        <span id="fontLabel">大字</span>
-      </button>
-      <button id="deckBtn" class="ef-cmd-btn ef-cut-sm" type="button" title="查看目前牌組與構面統計">
+      <button id="deckBtn" class="ef-cmd-btn ef-cut-sm" type="button" title="查看牌庫">
         <span class="ef-num deck-word">牌庫</span>
         <span id="deckCount">8/10</span>
       </button>
-      <button id="newRunBtn" class="ef-cmd-btn ef-cut-sm" type="button" title="開新迷宮或輸入種子">
-        <span class="new-word">新局</span>
-      </button>
-      <button id="tutBtn" class="ef-cmd-icon ef-cut-sm" type="button" aria-label="開啟教學關卡" title="教學關卡">?</button>
-      <button id="soundBtn" class="ef-cmd-icon ef-cut-sm" type="button" aria-label="切換音效" title="切換音效 (M)"></button>
-      <button id="themeBtn" class="ef-cmd-btn ef-cut-sm" type="button" aria-label="切換淺色或深色主題">
-        <span id="themeLabel">深色</span>
+      <button id="menuBtn" class="ef-cmd-btn ef-cut-sm" type="button" aria-haspopup="dialog" aria-label="開啟選單" title="設定與功能">
+        <span>選單</span>
       </button>
     </div>
   </header>
@@ -75,6 +67,38 @@
     <!-- 主畫面舞台（依 screen 切換：map / combat / reward / event / rest / victory / defeat） -->
     <section id="stageRoot" class="stage-root" aria-live="polite"></section>
   </main>
+
+  <!-- 功能與設定選單（收斂頂端功能列） -->
+  <div id="menuModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+    <div class="ef-modal menu-modal">
+      <div class="modal-head">
+        <div>
+          <span class="ef-eyebrow">// MENU</span>
+          <h3 id="menuTitle">功能與設定</h3>
+        </div>
+        <button class="ef-close ef-cut-sm" type="button" data-close="menuModal" aria-label="關閉">×</button>
+      </div>
+      <div class="menu-grid">
+        <button id="newRunBtn" class="menu-item" type="button">
+          <strong>新局</strong>
+          <span>重開或輸入種子</span>
+        </button>
+        <button id="tutBtn" class="menu-item" type="button">
+          <strong>教學</strong>
+          <span>進入操作教學關</span>
+        </button>
+        <button id="fontBtn" class="menu-item" type="button" title="快捷鍵 F">
+          <strong id="fontLabel">大字</strong>
+          <span>切換字體大小</span>
+        </button>
+        <button id="themeBtn" class="menu-item" type="button">
+          <strong id="themeLabel">深色</strong>
+          <span>切換淺／深主題</span>
+        </button>
+        <button id="soundBtn" class="menu-item menu-item-wide" type="button" aria-label="切換音效" title="快捷鍵 M"></button>
+      </div>
+    </div>
+  </div>
 
   <!-- 牌組檢視彈窗 -->
   <div id="deckModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="deckTitle">
@@ -132,8 +156,8 @@
     <div class="ef-modal modal-wide">
       <div class="modal-head">
         <div>
-          <span class="ef-eyebrow">// CO-OP RAID │ 2–4 人</span>
-          <h3 id="coopTitle">多人協力推塔</h3>
+          <span class="ef-eyebrow">// CO-OP │ 2–4 人</span>
+          <h3 id="coopTitle">多人協力</h3>
         </div>
         <button class="ef-close ef-cut-sm" type="button" data-close="coopModal" aria-label="關閉">×</button>
       </div>
@@ -146,15 +170,15 @@
     <div class="ef-modal welcome-card">
       <div class="ef-tri-strip" aria-hidden="true"><span></span><span></span><span></span></div>
       <div class="welcome-inner">
-        <span class="ef-eyebrow">PERMA 卡牌構築 Roguelike</span>
+        <span class="ef-eyebrow">PERMA 卡牌構築</span>
         <h2 id="welcomeTitle" class="welcome-title">
           心智迷宮
           <span class="en-sub">MIND LABYRINTH</span>
         </h2>
         <div class="hatch-band" aria-hidden="true"></div>
         <p class="welcome-desc">
-          <strong>點一下出牌，5 層打倒「死線風暴」。</strong><br />
-          進度自動存檔，隨時切出回來繼續。
+          <strong>點牌即出，5 層打倒「死線風暴」。</strong><br />
+          自動存檔，隨時繼續。
         </p>
         <div class="welcome-legend">
           <span class="wl-chip kind-attack">攻擊</span>
@@ -168,7 +192,7 @@
           <button id="startRunBtn" class="ef-btn ef-btn-primary ef-btn-lg ef-cut-btn" type="button">開始挑戰 →</button>
           <button id="startTutorialBtn" class="ef-btn ef-btn-lg" type="button">教學關卡</button>
           <button id="resumeRunBtn" class="ef-btn ef-btn-lg ef-cut-btn hidden" type="button">繼續上次進度</button>
-          <button id="welcomeFontBtn" class="ef-btn ef-btn-lg" type="button" aria-label="切換大字體版本">字體：標準 → 切換大字</button>
+          <button id="welcomeFontBtn" class="ef-btn ef-btn-lg" type="button" aria-label="切換字體大小">標準字</button>
         </div>
       </div>
     </div>

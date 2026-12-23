@@ -24,11 +24,14 @@
   // Transient one-shot visual feedback consumed on next render
   let fx = { enemyDmg: 0, playerDmg: 0, shieldGain: 0 };
 
+  const ICON_SOUND_ON = `<svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>`;
+  const ICON_SOUND_OFF = `<svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></svg>`;
+
   const TUT_STEPS = [
-    { title: "教學 1/4：清負面狀態", text: "你身上帶著「反芻 1」「分心 1」。點「具體歸因」或 0 費「拉回此刻」把負面清掉！" },
-    { title: "教學 2/4：擋住敵人攻擊", text: "看上方敵人「下一招」。點「深呼吸」加護盾，預計扣血會變成「✓ 護盾全擋」！" },
-    { title: "教學 3/4：連段與夥伴", text: "點「切入最小步」疊連段，再點「開口求助」叫出組員幫忙自動打怪！0 能量且沒 0 費牌會自動準備。" },
-    { title: "教學 4/4：擊倒練習木人", text: "繼續出牌或按「結束回合」補能量，擊倒木人就能開始正式冒險（不會影響你的存檔）。" }
+    { title: "教學 1/4：清負面狀態", text: "你帶著「反芻 1」「分心 1」。點「具體歸因」或 0 費「拉回此刻」把負面清掉。" },
+    { title: "教學 2/4：擋住敵人攻擊", text: "看上方敵人「下一招」。點「深呼吸」加護盾，預計扣血會變成「護盾全擋」。" },
+    { title: "教學 3/4：連段與夥伴", text: "點「切入最小步」疊連段，或點「開口求助」叫組員幫忙自動攻擊。" },
+    { title: "教學 4/4：擊倒練習木人", text: "繼續出牌或按「結束回合」補能量，擊倒木人即完成教學（不影響存檔）。" }
   ];
 
   function loadPrefs() {
@@ -65,8 +68,8 @@
         <span>${escapeHtml(st.text)}</span>
       </div>
       <div class="tut-actions">
-        <button id="tutSkipBtn" class="tut-btn" type="button">跳過教學關卡</button>
-        <button id="tutNextBtn" class="tut-btn tut-primary" type="button">${isLast ? "知道了 ✓" : "下一步 →"}</button>
+        <button id="tutSkipBtn" class="tut-btn" type="button">跳過</button>
+        <button id="tutNextBtn" class="tut-btn tut-primary" type="button">${isLast ? "完成" : "下一步"}</button>
       </div>
     `;
     document.getElementById("tutSkipBtn").addEventListener("click", exitTutorialStage);
@@ -111,7 +114,7 @@
       <div class="starter-grid">
         ${list.map(s => `
           <button type="button" class="starter-btn ${curId === s.id ? "active" : ""}" data-starter="${s.id}">
-            <strong>${s.icon} ${escapeHtml(s.name)}</strong>
+            <strong><span class="starter-badge ${s.id}">${escapeHtml(s.icon)}</span>${escapeHtml(s.name)}</strong>
             <span class="starter-tag">${escapeHtml(s.tag)}</span>
             <span class="starter-desc">${escapeHtml(s.desc)}</span>
           </button>
@@ -146,7 +149,7 @@
       <div class="diff-picker" aria-label="選擇戰鬥難度">
         ${list.map(d => `
           <button type="button" class="diff-btn ${curDiff === d.id ? "active" : ""}" data-diff="${d.id}" ${disabled ? "disabled" : ""}>
-            <strong>${d.icon} ${escapeHtml(d.name)}</strong>
+            <strong><span class="diff-dot ${d.id}" aria-hidden="true"></span>${escapeHtml(d.name)}</strong>
             <span>${escapeHtml(d.desc)}</span>
           </button>
         `).join("")}
@@ -247,7 +250,7 @@
     document.documentElement.setAttribute("data-theme", prefs.theme);
     document.documentElement.setAttribute("data-text", prefs.largeText ? "large" : "normal");
     document.getElementById("themeLabel").textContent = prefs.theme === "dark" ? "淺色" : "深色";
-    document.getElementById("soundBtn").textContent = prefs.soundOn ? "🔊" : "🔇";
+    document.getElementById("soundBtn").innerHTML = prefs.soundOn ? ICON_SOUND_ON : ICON_SOUND_OFF;
     const fontLbl = document.getElementById("fontLabel");
     if (fontLbl) fontLbl.textContent = prefs.largeText ? "標準" : "大字";
     const wFont = document.getElementById("welcomeFontBtn");
@@ -407,7 +410,7 @@
   function cardQuestText(def) {
     if (!def.quest) return "";
     const cur = Math.min(def.quest.target, run?.stats[def.quest.stat] || 0);
-    return `<span class="card-quest">★ ${escapeHtml(def.quest.label)} ${cur}/${def.quest.target}</span>`;
+    return `<span class="card-quest">任務 ${escapeHtml(def.quest.label)} ${cur}/${def.quest.target}</span>`;
   }
 
   function renderCardInner(def, opts = {}) {
@@ -487,7 +490,6 @@
                     const visited = run.visited.includes(n.id);
                     const avail = fi === run.floor;
                     const eDef = (n.type === "combat" || n.type === "boss") ? ML.ENEMIES[n.enemyId] : null;
-                    const icon = n.type === "boss" ? "👑" : n.type === "combat" ? (eDef?.icon || "⚔️") : n.type === "event" ? "❓" : "🛌";
                     const sub = eDef
                       ? `${eDef.name}（HP ${eDef.maxHp}）`
                       : n.type === "event"
@@ -496,7 +498,7 @@
                     const tag = n.type === "boss" ? "首領戰" : n.type === "combat" ? "戰鬥" : n.type === "event" ? "事件抉擇" : "休息";
                     return `
                       <button type="button" class="map-node ${avail ? "available" : ""} ${visited ? "visited" : ""}" data-node="${n.id}" ${avail ? "" : "disabled"}>
-                        <span class="node-type">${icon} ${tag}${visited ? " ✓" : ""}</span>
+                        <span class="node-type">${tag}${visited ? "（已過）" : ""}</span>
                         <span class="node-name">${escapeHtml(sub)}</span>
                       </button>
                     `;
@@ -648,12 +650,12 @@
     const chips = mates.map(m => {
       const onlineCls = m.online === false ? "offline" : "";
       const lowCls = m.online !== false && (m.hp / (m.maxHp || 40)) < 0.5 ? "low-hp" : "";
-      const readyBadge = m.ready ? "✓ 已就緒" : (m.online === false ? "離線" : "出牌中");
+      const readyBadge = m.ready ? "已就緒" : (m.online === false ? "離線" : "出牌中");
       return `<span class="coop-mate ${onlineCls} ${lowCls}">
         <span class="coop-dot ${m.online === false ? "" : "on"}"></span>
         <strong>${escapeHtml(m.name)}</strong>
-        <span class="ef-num">❤️${m.hp}/${m.maxHp}</span>
-        <span>🛡️${m.block || 0}</span>
+        <span class="ef-num">HP ${m.hp}/${m.maxHp}</span>
+        <span>盾 ${m.block || 0}</span>
         <span class="coop-state ${m.ready ? "ready" : ""}">${readyBadge}</span>
       </span>`;
     }).join("");
@@ -661,10 +663,10 @@
     return `
       <div class="coop-strip">
         <div class="coop-head-row">
-          <span class="coop-room-tag">👥 協力房 <strong>${escapeHtml(code)}</strong>${isHost ? "（房主）" : ""}</span>
+          <span class="coop-room-tag">協力房 <strong>${escapeHtml(code)}</strong>${isHost ? "（房主）" : ""}</span>
           <span class="coop-state ${myReady ? "ready" : ""}">${myReady ? "你已準備結束回合" : "同時出牌中"}</span>
-          ${needEnterBtn ? `<button id="coopEnterCombatBtn" class="coop-mini-btn" type="button">進入目前戰鬥 →</button>` : ""}
-          ${run.screen === "combat" && hasOnlineMate ? `<button id="coopHealBtn" class="coop-mini-btn heal-btn" type="button" ${canQuickHeal ? "" : "disabled"} title="花 1 能量幫血量最低的隊友回復 5 HP 與護盾 3">❤️ 幫隊友 +5HP (1⚡)</button>` : ""}
+          ${needEnterBtn ? `<button id="coopEnterCombatBtn" class="coop-mini-btn" type="button">進入目前戰鬥</button>` : ""}
+          ${run.screen === "combat" && hasOnlineMate ? `<button id="coopHealBtn" class="coop-mini-btn heal-btn" type="button" ${canQuickHeal ? "" : "disabled"} title="花 1 能量幫血量最低的隊友回復 5 HP 與護盾 3">補隊友 +5 HP（1 費）</button>` : ""}
           ${myReady && run.screen === "combat" ? `<button id="coopUnreadyBtn" class="coop-mini-btn" type="button">取消準備</button>` : ""}
           ${isHost && run.screen === "combat" ? `<button id="coopForceBtn" class="coop-mini-btn" type="button" title="若隊友斷線可強制結算">強制結算</button>` : ""}
         </div>
@@ -998,7 +1000,7 @@
         const note = Engine.applySupportBuff(run, sup.kind, sup.amount);
         if (note) {
           if (wasDown && run.hp > 0) coopReady = false;
-          coopLastLog = `🤝 ${sup.fromName} 支援了你：${note}`;
+          coopLastLog = `${sup.fromName} 支援了你：${note}`;
           toast(coopLastLog, "evo");
           sfx("evolve");
           saveRun();
@@ -1070,13 +1072,13 @@
 
     let outcomeHtml = "";
     if (preview.allyKills) {
-      outcomeHtml = `<span class="intent-outcome safe">🤝 夥伴這回合收尾！</span>`;
+      outcomeHtml = `<span class="intent-outcome safe">夥伴這回合收尾</span>`;
     } else if (intent.type === "buff") {
-      outcomeHtml = `<span class="intent-outcome warn">⚠ 下回合起攻擊 +${intent.amount}</span>`;
+      outcomeHtml = `<span class="intent-outcome warn">下回合起攻擊 +${intent.amount}</span>`;
     } else if (preview.netDmg > 0) {
       outcomeHtml = `<span class="intent-outcome danger">預計扣 ${preview.netDmg} HP</span>`;
     } else {
-      outcomeHtml = `<span class="intent-outcome safe">✓ 護盾全擋${preview.allyBlock ? "（含夥伴）" : ""}</span>`;
+      outcomeHtml = `<span class="intent-outcome safe">護盾全擋${preview.allyBlock ? "（含夥伴）" : ""}</span>`;
     }
 
     const debuffChips = Object.entries(c.debuffs)
@@ -1088,9 +1090,9 @@
       .join("");
 
     const powerChips = [
-      c.powers.anchor > 0 ? `<span class="stat-chip kind-chip-power">✨ 定錨 ×${c.powers.anchor}</span>` : "",
-      c.powers.long > 0 ? `<span class="stat-chip kind-chip-power">✨ 長期 ×${c.powers.long}</span>` : "",
-      c.powers.focus > 0 ? `<span class="stat-chip kind-chip-power">✨ 取捨 ×${c.powers.focus}</span>` : ""
+      c.powers.anchor > 0 ? `<span class="stat-chip kind-chip-power">定錨 ×${c.powers.anchor}</span>` : "",
+      c.powers.long > 0 ? `<span class="stat-chip kind-chip-power">長期 ×${c.powers.long}</span>` : "",
+      c.powers.focus > 0 ? `<span class="stat-chip kind-chip-power">取捨 ×${c.powers.focus}</span>` : ""
     ].join("");
 
     const curFx = fx;
@@ -1133,21 +1135,21 @@
             <span class="hp-k">我 HP</span>
             <div class="hp-track"><div class="hp-fill player-fill" style="width:${playerHpPct}%"></div></div>
             <span class="hp-text">${run.hp}/${run.maxHp}</span>
-            <span class="shield-pill ${curFx.shieldGain > 0 ? "shield-pulse" : ""}">🛡️ ${c.block}</span>
+            <span class="shield-pill ${curFx.shieldGain > 0 ? "shield-pulse" : ""}">護盾 ${c.block}</span>
             ${curFx.playerDmg > 0 ? `<span class="float-badge float-self">−${curFx.playerDmg}</span>` : ""}
             ${curFx.shieldGain > 0 ? `<span class="float-badge float-shield">+${curFx.shieldGain}</span>` : ""}
           </div>
           <div class="p-badges">
-            <span class="energy-pill" aria-label="能量 ${c.energy}/${maxEnergy}">⚡ <span class="e-pips">${energyPips}</span> <strong>${c.energy}</strong></span>
-            ${c.combo >= 1 ? `<span class="stat-chip ${c.combo >= 2 ? "signal" : ""}">🔥 連段 ${c.combo}</span>` : ""}
-            ${c.ally ? `<span class="stat-chip kind-chip-ally">🤝 ${escapeHtml(c.ally.name)}（${c.ally.turns}回合）</span>` : ""}
+            <span class="energy-pill" aria-label="能量 ${c.energy}/${maxEnergy}">能量 <span class="e-pips">${energyPips}</span> <strong>${c.energy}</strong></span>
+            ${c.combo >= 1 ? `<span class="stat-chip ${c.combo >= 2 ? "signal" : ""}">連段 ${c.combo}</span>` : ""}
+            ${c.ally ? `<span class="stat-chip kind-chip-ally">夥伴 ${escapeHtml(c.ally.name)}（${c.ally.turns} 回合）</span>` : ""}
             ${debuffChips}
             ${powerChips}
           </div>
         </div>
 
         <!-- 單行精簡戰報 -->
-        ${isDowned ? `<div class="downed-banner">你已倒下！等待隊友按「❤️ 幫隊友 +5HP」救你起來（你將自動就緒跳過本回合）</div>` : ""}
+        ${isDowned ? `<div class="downed-banner">你已倒下！等待隊友按「補隊友 +5 HP」救你起來（自動就緒跳過本回合）</div>` : ""}
         <div class="combat-log">${escapeHtml(run.lastLog[0] || "點一下手牌立即出牌")}</div>
 
         <!-- 手牌區：點一下立即打出（不跳版面） -->
@@ -1311,7 +1313,7 @@
       } else if (prevDef.id === "epic_unity") {
         Coop.sendSupport("heal", 8, "all");
         Coop.sendSupport("team_shield", 6, "all");
-        Coop.pushLog(`${myName} 打出「彼此托底 ★」，全隊 HP +8 與護盾 +6！`);
+        Coop.pushLog(`${myName} 打出「彼此托底」，全隊 HP +8 與護盾 +6`);
         toast("全隊已獲得 HP +8 與護盾 +6！", "evo");
       } else if (prevDef.id === "r_mentor") {
         Coop.sendSupport("team_shield", 3, "all");
@@ -1338,9 +1340,20 @@
       playerDmg: res.hpDelta < 0 ? Math.abs(res.hpDelta) : 0,
       shieldGain: res.blockDelta > 0 ? res.blockDelta : 0
     };
+    // Auto-advance unified tutorial guidance based on actual player actions!
+    if (run.isTutorial && tutStep >= 0) {
+      if (tutStep === 0 && (prevDef?.id === "p_attr" || prevDef?.id === "p_breathe")) {
+        tutStep = 1;
+      } else if (tutStep === 1 && res.blockDelta > 0) {
+        tutStep = 2;
+      } else if (tutStep === 2 && (prevDef?.type === "action" || prevDef?.type === "ally")) {
+        tutStep = 3;
+      }
+    }
+
     if (res.evolved && res.evolved.length) {
       sfx("evolve");
-      toast(`★ 卡牌進化：${res.evolved[0]}`, "evo");
+      toast(`卡牌進化：${res.evolved[0]}`, "evo");
     } else if (res.combatWon) {
       sfx("win");
       toast(run.isTutorial ? "教學關卡完成！" : "突破成功！選 1 張新牌強化牌組", "win");
@@ -1441,7 +1454,7 @@
       <div class="ef-plate">
         <div class="plate-head">
           <div>
-            <span class="ef-eyebrow">❓ 隨機事件</span>
+            <span class="ef-eyebrow">隨機事件</span>
             <h2>${escapeHtml(ev.title)}</h2>
           </div>
           <span class="ef-tag">二選一</span>
@@ -1470,15 +1483,15 @@
       <div class="ef-plate">
         <div class="plate-head">
           <div>
-            <span class="ef-eyebrow">🛌 休息點</span>
+            <span class="ef-eyebrow">休息點</span>
             <h2>短暫喘息</h2>
           </div>
           <span class="ef-tag ef-tag-active">REST</span>
         </div>
         <p style="font-size:15px;line-height:1.65;margin-bottom:12px;">迎戰死線風暴前，要回復體力還是精簡牌組？</p>
         <div class="option-stack">
-          <button type="button" class="choice-card" data-rest="heal">❤️ 好好休息：回復 HP +14（目前 ${run.hp}/${run.maxHp}）</button>
-          <button type="button" class="choice-card" data-rest="trim">🧹 整理牌組：移除 1 張基礎牌，更容易抽到核心牌</button>
+          <button type="button" class="choice-card" data-rest="heal">好好休息：回復 HP +14（目前 ${run.hp}/${run.maxHp}）</button>
+          <button type="button" class="choice-card" data-rest="trim">整理牌組：移除 1 張基礎牌，更容易抽到核心牌</button>
         </div>
       </div>
     `;
@@ -1576,7 +1589,7 @@
           ${ev.options.map((o, i) => `
             <button type="button" class="choice-card" data-peopt="${i}">${escapeHtml(o.label)}</button>
           `).join("")}
-          <button type="button" class="choice-card" data-prest="heal">🛌 改為安心休息：回復 HP +12（目前 ${run.hp}/${run.maxHp}）</button>
+          <button type="button" class="choice-card" data-prest="heal">改為安心休息：回復 HP +12（目前 ${run.hp}/${run.maxHp}）</button>
         </div>
       </div>
     `;

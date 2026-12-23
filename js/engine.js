@@ -43,7 +43,7 @@
   // ---------------------------------------------------------------------------
   // Run creation & 5-floor branching maze
   // ---------------------------------------------------------------------------
-  function createRun(seedInput) {
+  function createRun(seedInput, starterId = "cleanse") {
     const seed = String(seedInput || randomSeedString()).trim().toUpperCase().slice(0, 14) || randomSeedString();
     const rng = makeRng(hashSeed(seed));
     const enemyPool = shuffle(["rumination", "notif", "compare", "dump"], rng);
@@ -66,15 +66,17 @@
       [{ id: "f5a", type: "boss", enemyId: "boss_deadline", label: "死線風暴" }]
     ];
 
+    const starter = ML.STARTER_DECKS?.[starterId]?.cards || ML.STARTER_DECK;
     let nextUid = 1;
-    const deck = ML.STARTER_DECK.map(cid => ({ uid: `c${nextUid++}`, id: cid }));
+    const deck = starter.map(cid => ({ uid: `c${nextUid++}`, id: cid }));
 
     return {
       v: 1,
       seed,
+      starterId: ML.STARTER_DECKS?.[starterId] ? starterId : "cleanse",
       rngState: hashSeed(seed) ^ 0x9e3779b9,
       nextUid,
-      screen: "map", // "map" | "combat" | "reward" | "event" | "rest" | "victory" | "defeat"
+      screen: "map", // "map" | "combat" | "reward" | "post_event" | "event" | "rest" | "victory" | "defeat" | "tutorial_done"
       floor: 0,      // next floor index to choose (0..4)
       visited: [],   // chosen node ids
       floors,
@@ -91,6 +93,39 @@
       combat: null,
       lastLog: []
     };
+  }
+
+  function createTutorialRun() {
+    const r = createRun("TUT-01", "cleanse");
+    r.isTutorial = true;
+    let uid = 100;
+    const handCards = ["e_minstep", "base_buf", "p_attr", "r_ask", "p_breathe"];
+    const drawCardsList = ["base_push", "e_channel", "p_notice", "base_buf", "base_push"];
+    r.deck = [...handCards, ...drawCardsList].map(id => ({ uid: `t${uid++}`, id }));
+    r.combat = {
+      enemyId: "tutorial_dummy",
+      enemyName: ML.ENEMIES.tutorial_dummy.name,
+      enemyHp: 22,
+      enemyMaxHp: 22,
+      enemyStr: 0,
+      intentIdx: 0,
+      turn: 1,
+      energy: 3,
+      maxEnergy: 3,
+      block: 0,
+      combo: 0,
+      debuffs: { ruminate: 1, distract: 1, critic: 0 },
+      ally: null,
+      powers: { anchor: 0, long: 0, focus: 0, clarity: 0 },
+      drawPile: drawCardsList.map((id, i) => ({ uid: `td${i}`, id })),
+      hand: handCards.map((id, i) => ({ uid: `th${i}`, id })),
+      discardPile: [],
+      exhaustPile: [],
+      turnEvents: []
+    };
+    r.screen = "combat";
+    r.lastLog = ["教學關卡開始！先點「具體歸因」或「拉回此刻」體驗清負面，再打「切入最小步」與「開口求助」"];
+    return r;
   }
 
   function nextRand(run) {
@@ -548,6 +583,13 @@
   }
 
   function finishCombatVictory(run, opts = {}) {
+    if (run.isTutorial || ML.ENEMIES[run.combat.enemyId]?.isTutorial) {
+      run.combat = null;
+      run.screen = "tutorial_done";
+      run.rewardChoices = [];
+      run.pendingPostEvent = false;
+      return [];
+    }
     const isBoss = ML.ENEMIES[run.combat.enemyId]?.isBoss;
     const diff = ML.DIFFICULTIES?.[run.difficulty] || { epicChance: 0.08, postHeal: 0 };
     run.stats.wins += 1;
@@ -796,6 +838,7 @@
 
   ML.Engine = {
     createRun,
+    createTutorialRun,
     startCombat,
     finishCombatVictory,
     applySupportBuff,

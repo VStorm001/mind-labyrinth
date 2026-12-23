@@ -228,14 +228,30 @@
     "a_draft", "a_habit", "a_break"
   ];
 
-  ML.STARTER_DECK = [
-    "base_push", "base_push", "base_push",
-    "base_buf", "base_buf", "base_buf",
-    "p_notice",
-    "e_minstep",
-    "r_ask",
-    "a_draft"
-  ];
+  ML.STARTER_DECKS = {
+    cleanse: {
+      id: "cleanse", name: "穩健淨化", icon: "🛡️", tag: "P 正向情緒 · 淨化回血",
+      desc: "抽牌與清負面最穩定，能用「停留片刻」幫隊友回血。",
+      cards: ["base_push", "base_push", "base_buf", "base_buf", "p_breathe", "p_notice", "p_attr", "p_savor", "r_boundary", "a_habit"]
+    },
+    flow: {
+      id: "flow", name: "疾風連段", icon: "🔥", tag: "E 投入心流 · 高爆發",
+      desc: "連續出牌疊高連段傷害，「節奏加速」創造爆發回合。",
+      cards: ["base_push", "base_push", "base_buf", "base_buf", "e_minstep", "e_minstep", "e_channel", "e_protect", "e_chain", "a_draft"]
+    },
+    ally: {
+      id: "ally", name: "協力守望", icon: "🤝", tag: "R 正向關係 · 團隊輔助",
+      desc: "雙組員＋積極回應＋前輩，多人協力最能托底全隊。",
+      cards: ["base_push", "base_push", "base_buf", "base_buf", "r_ask", "r_ask", "r_acr", "r_mentor", "r_boundary", "p_notice"]
+    },
+    growth: {
+      id: "growth", name: "洞察成長", icon: "✨", tag: "M+A 意義成就 · 後期起飛",
+      desc: "雙常駐引擎＋三張任務進化牌，越打越強。",
+      cards: ["base_push", "base_push", "base_buf", "base_buf", "m_anchor", "m_long", "a_draft", "a_habit", "a_break", "e_minstep"]
+    }
+  };
+
+  ML.STARTER_DECK = ML.STARTER_DECKS.cleanse.cards;
 
   ML.ENEMIES = {
     rumination: {
@@ -272,6 +288,16 @@
         { type: "debuffAttack", dmg: 8, debuff: "distract", stacks: 2, label: "攻擊 8 ＋ 分心 2" },
         { type: "debuffAttack", dmg: 9, debuff: "ruminate", stacks: 2, label: "攻擊 9 ＋ 反芻 2" },
         { type: "debuffAttack", dmg: 6, debuff: "critic", stacks: 2, label: "攻擊 6 ＋ 批判 2" }
+      ]
+    },
+    tutorial_dummy: {
+      id: "tutorial_dummy", name: "小煩惱練習木人", maxHp: 22, tag: "教學關卡", icon: "🎯",
+      isTutorial: true,
+      desc: "溫和的練習對手：幫你實際練習淨化負面、護盾全擋、0 費連打與召喚夥伴。",
+      intents: [
+        { type: "debuffAttack", dmg: 6, debuff: "ruminate", stacks: 1, label: "攻擊 6 ＋ 反芻 1" },
+        { type: "attack", dmg: 5, label: "攻擊 5" },
+        { type: "debuffAttack", dmg: 4, debuff: "distract", stacks: 1, label: "攻擊 4 ＋ 分心 1" }
       ]
     },
     boss_deadline: {

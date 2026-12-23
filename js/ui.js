@@ -12,19 +12,23 @@
   let run = loadRun();
   let audioCtx = null;
   let coopReady = false;
+  let pendingReadySync = false;
+  let lastHandledEventFloor = -1;
+  let savedRealRun = null;
   let coopLastLog = "";
   let prefillRoomCode = "";
   let autoReadyTimer = null;
   let tutStep = -1; // -1 = inactive, 0..3 = guided tutorial step
   let selectedDiff = "normal";
+  let selectedStarter = prefs.starterId || "cleanse";
   // Transient one-shot visual feedback consumed on next render
   let fx = { enemyDmg: 0, playerDmg: 0, shieldGain: 0 };
 
   const TUT_STEPS = [
-    { title: "1/4 看懂敵人與下一招", text: "上方星空區顯示敵人 HP 與「下一招」預計扣血（已幫你扣掉護盾）。" },
-    { title: "2/4 點 1 下立即出牌", text: "直接點手牌就能打出！能量用完且沒有 0 費牌時，系統會自動準備結束回合。" },
-    { title: "3/4 負面狀態與隊友支援", text: "點負面標籤可查看效果；多人協力時可按「❤️ 幫隊友 +5HP」救隊友甚至復活倒下隊友！" },
-    { title: "4/4 難度與戰後事件", text: "難度越高敵人越強、稀有超級好牌機率越高！每戰結束可選獎勵與高風險事件或休息。" }
+    { title: "教學 1/4：清負面狀態", text: "你身上帶著「反芻 1」「分心 1」。點「具體歸因」或 0 費「拉回此刻」把負面清掉！" },
+    { title: "教學 2/4：擋住敵人攻擊", text: "看上方敵人「下一招」。點「深呼吸」加護盾，預計扣血會變成「✓ 護盾全擋」！" },
+    { title: "教學 3/4：連段與夥伴", text: "點「切入最小步」疊連段，再點「開口求助」叫出組員幫忙自動打怪！0 能量且沒 0 費牌會自動準備。" },
+    { title: "教學 4/4：擊倒練習木人", text: "繼續出牌或按「結束回合」補能量，擊倒木人就能開始正式冒險（不會影響你的存檔）。" }
   ];
 
   function loadPrefs() {
@@ -34,53 +38,106 @@
         theme: p.theme === "dark" ? "dark" : "light",
         soundOn: p.soundOn !== false,
         largeText: p.largeText === true,
-        tutorialDone: p.tutorialDone === true
+        tutorialDone: p.tutorialDone === true,
+        starterId: ML.STARTER_DECKS?.[p.starterId] ? p.starterId : "cleanse"
       };
     } catch {
-      return { theme: "light", soundOn: true, largeText: false, tutorialDone: false };
+      return { theme: "light", soundOn: true, largeText: false, tutorialDone: false, starterId: "cleanse" };
     }
   }
 
   function renderTutorialBar() {
     const bar = document.getElementById("tutorialBar");
     if (!bar) return;
-    if (tutStep < 0 || tutStep >= TUT_STEPS.length) {
+    if (tutStep < 0 || tutStep >= TUT_STEPS.length || !run?.isTutorial) {
       bar.classList.add("hidden");
       bar.innerHTML = "";
+      document.body.classList.remove("has-tutorial");
       return;
     }
     const st = TUT_STEPS[tutStep];
     const isLast = tutStep === TUT_STEPS.length - 1;
     bar.classList.remove("hidden");
+    document.body.classList.add("has-tutorial");
     bar.innerHTML = `
       <div class="tut-copy">
         <strong>${escapeHtml(st.title)}</strong>
         <span>${escapeHtml(st.text)}</span>
       </div>
       <div class="tut-actions">
-        <button id="tutSkipBtn" class="tut-btn" type="button">跳過教學</button>
-        <button id="tutNextBtn" class="tut-btn tut-primary" type="button">${isLast ? "完成 ✓" : "下一步 →"}</button>
+        <button id="tutSkipBtn" class="tut-btn" type="button">跳過教學關卡</button>
+        <button id="tutNextBtn" class="tut-btn tut-primary" type="button">${isLast ? "知道了 ✓" : "下一步 →"}</button>
       </div>
     `;
-    document.getElementById("tutSkipBtn").addEventListener("click", finishTutorial);
+    document.getElementById("tutSkipBtn").addEventListener("click", exitTutorialStage);
     document.getElementById("tutNextBtn").addEventListener("click", () => {
-      if (isLast) finishTutorial();
+      if (isLast) { tutStep = -1; renderTutorialBar(); }
       else { tutStep += 1; renderTutorialBar(); }
     });
   }
 
   function startTutorial() {
+    if (!run?.isTutorial) savedRealRun = run;
+    run = Engine.createTutorialRun();
     tutStep = 0;
+    document.getElementById("welcomeModal")?.classList.add("hidden");
+    document.getElementById("coopModal")?.classList.add("hidden");
     sfx("click");
+    renderAll();
     renderTutorialBar();
   }
 
-  function finishTutorial() {
+  function exitTutorialStage() {
     tutStep = -1;
     prefs.tutorialDone = true;
     savePrefs();
     renderTutorialBar();
-    toast("教學完成，開始冒險吧！");
+    if (savedRealRun) {
+      run = savedRealRun;
+      savedRealRun = null;
+      renderAll();
+    } else {
+      run = Engine.createRun(Engine.randomSeedString(), selectedStarter);
+      saveRun();
+      renderAll();
+    }
+    toast("已結束教學關卡，進入正式冒險！");
+  }
+
+  function renderStarterPickerHtml(curId) {
+    const list = Object.values(ML.STARTER_DECKS || {});
+    return `
+      <div class="starter-label">選擇起始牌組流派（各流派差異鮮明）</div>
+      <div class="starter-grid">
+        ${list.map(s => `
+          <button type="button" class="starter-btn ${curId === s.id ? "active" : ""}" data-starter="${s.id}">
+            <strong>${s.icon} ${escapeHtml(s.name)}</strong>
+            <span class="starter-tag">${escapeHtml(s.tag)}</span>
+            <span class="starter-desc">${escapeHtml(s.desc)}</span>
+          </button>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  function bindStarterPicker(container, onChange) {
+    if (!container) return;
+    container.querySelectorAll("[data-starter]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        selectedStarter = btn.dataset.starter;
+        prefs.starterId = selectedStarter;
+        savePrefs();
+        sfx("click");
+        if (onChange) onChange(selectedStarter);
+      });
+    });
+  }
+
+  function renderWelcomeStarters() {
+    const el = document.getElementById("welcomeStarterPicker");
+    if (!el) return;
+    el.innerHTML = renderStarterPickerHtml(selectedStarter);
+    bindStarterPicker(el, renderWelcomeStarters);
   }
 
   function renderDifficultyPicker(curDiff, disabled = false) {
@@ -118,7 +175,7 @@
   }
 
   function saveRun() {
-    if (!run) return;
+    if (!run || run.isTutorial) return;
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(run)); } catch {}
   }
 
@@ -283,6 +340,17 @@
         <circle cx="49.5" cy="46.5" r="1.2" fill="#FFF"/><circle cx="73.5" cy="46.5" r="1.2" fill="#FFF"/>
         <path d="M52 58 Q60 66 68 58" fill="none" stroke="#2B211B" stroke-width="3" stroke-linecap="round"/>
         <path d="M26 56 L14 48 M94 54 L106 44" stroke="#2B211B" stroke-width="4" stroke-linecap="round"/>
+      </g>
+    </svg>`,
+    tutorial_dummy: `<svg viewBox="0 0 120 100" class="creature-svg" aria-hidden="true">
+      <ellipse cx="60" cy="92" rx="28" ry="5.5" fill="rgba(0,0,0,0.28)"/>
+      <g class="creature-bob">
+        <rect x="54" y="64" width="12" height="24" rx="4" fill="#92400E" stroke="#2B211B" stroke-width="3"/>
+        <circle cx="60" cy="44" r="28" fill="#FFFDF7" stroke="#2B211B" stroke-width="3.5"/>
+        <circle cx="60" cy="44" r="20" fill="#EF4444" stroke="#2B211B" stroke-width="2.5"/>
+        <circle cx="60" cy="44" r="12" fill="#FFFDF7" stroke="#2B211B" stroke-width="2.5"/>
+        <circle cx="60" cy="44" r="5" fill="#FFD34E" stroke="#2B211B" stroke-width="2"/>
+        <path d="M52 38 L55 41 M68 38 L65 41" stroke="#2B211B" stroke-width="2.5" stroke-linecap="round"/>
       </g>
     </svg>`,
     boss_deadline: `<svg viewBox="0 0 120 100" class="creature-svg boss-svg" aria-hidden="true">
@@ -511,15 +579,22 @@
       Coop.sendSupport("shield", 3, target.id);
       Coop.pushLog(`${myName} 花 1 能量幫 ${target.name} 回血 +5 HP 與護盾 +3`);
       sfx("win");
-      toast(`已幫 ${target.name} 回復 HP +5 與護盾 +3！`, "win");
+      const autoNow = shouldAutoReadyNow();
+      if (autoNow) {
+        coopReady = true;
+        pendingReadySync = true;
+        toast(`已幫 ${target.name} 回血！能量耗盡，已自動準備`);
+      } else {
+        toast(`已幫 ${target.name} 回復 HP +5 與護盾 +3！`, "win");
+      }
       saveRun();
       Coop.syncPlayer({
         hp: run.hp,
         maxHp: run.maxHp,
         block: run.combat.block,
         combo: run.combat.combo,
-        ready: false
-      });
+        ready: coopReady
+      }).finally(() => { pendingReadySync = false; });
       renderAll();
     });
   }
@@ -531,7 +606,7 @@
     if (!run || floorIdx === 0 || run.seed !== roomSeed) {
       const keepDeck = floorIdx > 0 && run?.deck;
       const keepHp = floorIdx > 0 && run?.hp;
-      run = Engine.createRun(roomSeed);
+      run = Engine.createRun(roomSeed, selectedStarter);
       if (keepDeck) {
         run.deck = keepDeck;
         run.hp = keepHp;
@@ -539,6 +614,8 @@
     }
     run.floor = floorIdx;
     coopReady = false;
+    pendingReadySync = false;
+    lastHandledEventFloor = -1;
     Engine.startCombat(run, room.combat.enemyId, {
       enemyHp: room.combat.enemyHp,
       enemyMaxHp: room.combat.enemyMaxHp,
@@ -631,6 +708,7 @@
         </div>
         <div class="coop-share-url"><code>${escapeHtml(shareUrl)}</code></div>
         ${renderDifficultyPicker(curDiff, !isHost)}
+        <div id="coopStarterPicker" class="starter-wrap"></div>
         <div class="coop-player-list">
           ${players.map(p => `
             <div class="coop-player-row">
@@ -669,6 +747,11 @@
           renderCoopModal();
         });
       });
+      const csp = document.getElementById("coopStarterPicker");
+      if (csp) {
+        csp.innerHTML = renderStarterPickerHtml(selectedStarter);
+        bindStarterPicker(csp, () => renderCoopModal());
+      }
       document.getElementById("coopResumeBattleBtn")?.addEventListener("click", () => {
         if (room?.status === "combat" && room.combat) {
           enterCoopCombat(room);
@@ -802,28 +885,56 @@
         }
         const myId = Coop.getPlayerId();
         const myRemote = room.players?.[myId];
-        if (run?.screen === "combat" && myRemote && typeof myRemote.ready === "boolean") {
+        // Never overwrite a local ready state while our own sync write is still in flight
+        if (!pendingReadySync && run?.screen === "combat" && myRemote && typeof myRemote.ready === "boolean") {
           coopReady = myRemote.ready;
         }
-        // Sync shared enemy HP live into current combat
+        // Transition EVERY player (Host & ALL Guests!) into post-combat Reward -> Event/Rest when enemy dies OR room enters "event"
+        const enterBetweenFloorEvent = () => {
+          if (autoReadyTimer) { clearTimeout(autoReadyTimer); autoReadyTimer = null; }
+          coopReady = false;
+          pendingReadySync = false;
+          lastHandledEventFloor = room.floor;
+          run.difficulty = room.difficulty || selectedDiff;
+          const isBoss = run.combat && ML.ENEMIES[run.combat.enemyId]?.isBoss;
+          if (run.combat) {
+            Engine.finishCombatVictory(run, { withPostEvent: !isBoss });
+          } else {
+            run.floor = room.floor;
+            run.pendingPostEvent = true;
+            const diff = ML.DIFFICULTIES?.[run.difficulty] || { epicChance: 0.08 };
+            const picks = ML.REWARD_POOL.slice().sort(() => Math.random() - 0.5).slice(0, 3);
+            if (Array.isArray(ML.EPIC_POOL) && Math.random() < (diff.epicChance || 0)) {
+              picks[0] = ML.EPIC_POOL[Math.floor(Math.random() * ML.EPIC_POOL.length)];
+            }
+            run.rewardChoices = picks;
+            run.screen = "reward";
+          }
+          if (Coop.isHost() && room.status !== (isBoss ? "victory" : "event")) {
+            Coop.hostSetStatus(isBoss ? "victory" : "event", run.floor);
+          }
+          sfx("win");
+          toast(isBoss ? "隊伍突破死線風暴！恭喜通關！" : "突破成功！選牌後進入層間事件／休息", "win");
+          saveRun();
+          renderAll();
+        };
+
+        // Case A: Live enemy HP hits 0 while still in combat
         if (run && run.screen === "combat" && run.combat && room.combat && room.combat.enemyId === run.combat.enemyId) {
           run.combat.enemyHp = room.combat.enemyHp;
           run.combat.enemyMaxHp = room.combat.enemyMaxHp;
           run.combat.enemyStr = room.combat.enemyStr || 0;
           if (room.combat.enemyHp <= 0) {
-            if (autoReadyTimer) { clearTimeout(autoReadyTimer); autoReadyTimer = null; }
-            coopReady = false;
-            run.difficulty = room.difficulty || selectedDiff;
-            const isBoss = ML.ENEMIES[run.combat.enemyId]?.isBoss;
-            Engine.finishCombatVictory(run, { withPostEvent: !isBoss });
-            if (Coop.isHost()) {
-              Coop.hostSetStatus(isBoss ? "victory" : "event", run.floor);
-            }
-            sfx("win");
-            toast(isBoss ? "隊伍突破死線風暴！恭喜通關！" : "突破成功！選牌後進入事件／休息", "win");
-            saveRun();
+            enterBetweenFloorEvent();
+            return;
           }
           renderAll();
+        }
+        // Case B: Room already switched to "event" (guarantees ALL Guests see the event too!)
+        if (run && room.status === "event" && room.floor !== lastHandledEventFloor &&
+            run.screen !== "reward" && run.screen !== "post_event" && run.screen !== "coop_wait" && run.screen !== "victory") {
+          enterBetweenFloorEvent();
+          return;
         }
         // Auto-advance round when host sees all online players ready in combat
         if (Coop.isHost() && run && run.screen === "combat" && run.combat && room.status === "combat") {
@@ -836,7 +947,7 @@
         if (Coop.isHost() && room.status === "event") {
           const onlinePlayers = Object.values(room.players || {}).filter(p => p.online !== false);
           if (onlinePlayers.length > 0 && onlinePlayers.every(p => p.ready) && (room.floor || 0) < 5) {
-            const tmpRun = run || Engine.createRun(room.seed || Engine.randomSeedString());
+            const tmpRun = run || Engine.createRun(room.seed || Engine.randomSeedString(), selectedStarter);
             const floorNodes = tmpRun.floors[room.floor] || [];
             const combatNode = floorNodes.find(n => n.type === "combat" || n.type === "boss") || tmpRun.floors[4][0];
             if (combatNode) {
@@ -1141,6 +1252,12 @@
     bindCoopBarButtons();
   }
 
+  function shouldAutoReadyNow() {
+    if (!Coop?.isActive() || !run?.combat || run.screen !== "combat" || coopReady) return false;
+    if (run.combat.energy > 0) return false;
+    return !run.combat.hand.some(i => run.combat.energy >= (ML.CARDS[i.id]?.cost ?? 99));
+  }
+
   function executePlay(uid) {
     if (coopReady) return;
     const prevInst = run.combat?.hand.find(x => x.uid === uid);
@@ -1152,8 +1269,9 @@
       return;
     }
 
+    let didAutoReady = false;
     // Co-op real-time sync & genuine R-card teamwork
-    if (Coop?.isActive() && prevDef) {
+    if (Coop?.isActive() && !run.isTutorial && prevDef) {
       // Restore enemy HP briefly to let atomic transaction compute exact shared HP
       if (run.combat && res.enemyHpDelta > 0) {
         run.combat.enemyHp = Math.max(0, prevEnemyHp - res.enemyHpDelta);
@@ -1162,7 +1280,7 @@
         Coop.dealEnemyDamage(res.enemyHpDelta);
       }
       Coop.recordLastPlay(prevDef.name);
-      const myName = Coop.getSavedNick() || "隊友";
+      const myName = Coop.getSavedNick() || Coop.defaultNick();
       const room = Coop.getRoom();
       if (prevDef.id === "r_ask") {
         const target = Coop.getLowestHpTeammate();
@@ -1199,29 +1317,20 @@
         Coop.sendSupport("team_shield", 3, "all");
         Coop.pushLog(`${myName} 請教前輩，全隊共享護盾 +3`);
       }
+
+      // Synchronous, race-free auto-ready when energy hits 0 and no 0-cost cards remain!
+      if (!res.combatWon && shouldAutoReadyNow()) {
+        coopReady = true;
+        pendingReadySync = true;
+        didAutoReady = true;
+      }
       Coop.syncPlayer({
         hp: run.hp,
         maxHp: run.maxHp,
         block: run.combat?.block || 0,
         combo: run.combat?.combo || 0,
-        ready: false
-      });
-
-      // Auto-ready when energy is 0 AND NO playable 0-cost cards remain!
-      if (!res.combatWon && run.combat && run.combat.energy === 0) {
-        const anyPlayable = run.combat.hand.some(i => run.combat.energy >= (ML.CARDS[i.id]?.cost ?? 99));
-        if (!anyPlayable && !coopReady) {
-          if (autoReadyTimer) clearTimeout(autoReadyTimer);
-          autoReadyTimer = setTimeout(() => {
-            autoReadyTimer = null;
-            if (!Coop?.isActive() || !run?.combat || run.screen !== "combat" || coopReady) return;
-            const stillAny = run.combat.hand.some(i => run.combat.energy >= (ML.CARDS[i.id]?.cost ?? 99));
-            if (run.combat.energy === 0 && !stillAny) {
-              executeEndTurn(true);
-            }
-          }, 450);
-        }
-      }
+        ready: coopReady
+      }).finally(() => { pendingReadySync = false; });
     }
 
     fx = {
@@ -1234,7 +1343,10 @@
       toast(`★ 卡牌進化：${res.evolved[0]}`, "evo");
     } else if (res.combatWon) {
       sfx("win");
-      toast("突破成功！選 1 張新牌強化牌組", "win");
+      toast(run.isTutorial ? "教學關卡完成！" : "突破成功！選 1 張新牌強化牌組", "win");
+    } else if (didAutoReady) {
+      sfx("play");
+      toast("能量已耗盡，已自動進入準備！");
     } else {
       sfx("play");
     }
@@ -1525,6 +1637,41 @@
     bindCoopBarButtons();
   }
 
+  function renderTutorialDone(root) {
+    root.innerHTML = `
+      <div class="ef-plate">
+        <div class="plate-head">
+          <div>
+            <span class="ef-eyebrow">教學關卡完成！</span>
+            <h2>已經掌握核心玩法了</h2>
+          </div>
+          <span class="ef-tag ef-tag-active">READY</span>
+        </div>
+        <div class="ef-notice">
+          <strong>接下來你可以選擇：</strong>
+          <p>單人挑戰 5 層迷宮（可先挑選 4 種差異鮮明的起始牌組），或點頂部「多人」開房邀朋友一起推塔！</p>
+        </div>
+        <div id="tutDoneStarterPicker" class="starter-wrap" style="margin-top:12px;"></div>
+        <div class="modal-footer">
+          <button id="tutStartRealBtn" class="ef-btn ef-btn-primary ef-btn-lg" type="button">用這個流派開始冒險 →</button>
+        </div>
+      </div>
+    `;
+    const sp = document.getElementById("tutDoneStarterPicker");
+    if (sp) {
+      sp.innerHTML = renderStarterPickerHtml(selectedStarter);
+      bindStarterPicker(sp, () => renderTutorialDone(root));
+    }
+    document.getElementById("tutStartRealBtn").addEventListener("click", () => {
+      tutStep = -1;
+      prefs.tutorialDone = true;
+      savePrefs();
+      savedRealRun = null;
+      renderTutorialBar();
+      startNewRun("");
+    });
+  }
+
   function renderAll() {
     renderTelemetry();
     const root = document.getElementById("stageRoot");
@@ -1539,13 +1686,19 @@
     else if (run.screen === "coop_wait") renderCoopWait(root);
     else if (run.screen === "event") renderEvent(root);
     else if (run.screen === "rest") renderRest(root);
+    else if (run.screen === "tutorial_done") renderTutorialDone(root);
     else if (run.screen === "victory") renderEnding(root, true);
     else renderEnding(root, false);
+    if (run.isTutorial) renderTutorialBar();
   }
 
   function startNewRun(seedStr) {
     fx = { enemyDmg: 0, playerDmg: 0, shieldGain: 0 };
-    run = Engine.createRun(seedStr || Engine.randomSeedString());
+    savedRealRun = null;
+    tutStep = -1;
+    renderTutorialBar();
+    run = Engine.createRun(seedStr || Engine.randomSeedString(), selectedStarter);
+    run.difficulty = selectedDiff;
     saveRun();
     document.getElementById("welcomeModal").classList.add("hidden");
     document.getElementById("seedModal").classList.add("hidden");
@@ -1561,13 +1714,12 @@
 
     document.getElementById("startRunBtn").addEventListener("click", () => {
       startNewRun("");
-      if (!prefs.tutorialDone) startTutorial();
     });
     document.getElementById("startTutorialBtn")?.addEventListener("click", () => {
-      startNewRun("");
       startTutorial();
     });
     document.getElementById("tutBtn")?.addEventListener("click", startTutorial);
+    renderWelcomeStarters();
     document.getElementById("resumeRunBtn").addEventListener("click", () => {
       document.getElementById("welcomeModal").classList.add("hidden");
       renderAll();

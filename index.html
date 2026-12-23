@@ -30,8 +30,12 @@
       </div>
     </div>
     <div class="ef-cmd-actions">
+      <button id="fontBtn" class="ef-cmd-btn ef-cut-sm" type="button" aria-label="切換大字體版本" title="切換大字體 (F)">
+        <span id="fontLabel">大字</span>
+      </button>
       <button id="deckBtn" class="ef-cmd-btn ef-cut-sm" type="button" title="查看目前牌組與構面統計">
-        <span class="ef-num">DECK</span>
+        <span class="ef-num deck-word">DECK</span>
+        <span class="deck-icon" aria-hidden="true">🃏</span>
         <span id="deckCount">10</span>
       </button>
       <button id="newRunBtn" class="ef-cmd-btn ef-cut-sm" type="button" title="開新迷宮或輸入種子">
@@ -145,6 +149,7 @@
         <div class="welcome-actions">
           <button id="startRunBtn" class="ef-btn ef-btn-primary ef-btn-lg ef-cut-btn" type="button">開始挑戰 →</button>
           <button id="resumeRunBtn" class="ef-btn ef-btn-lg ef-cut-btn hidden" type="button">繼續上次進度</button>
+          <button id="welcomeFontBtn" class="ef-btn ef-btn-lg" type="button" aria-label="切換大字體版本">字體：標準 → 切換大字</button>
         </div>
       </div>
     </div>

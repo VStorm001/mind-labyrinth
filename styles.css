@@ -182,6 +182,7 @@ button, input { font-family: inherit; touch-action: manipulation; color: inherit
 .ef-cmd-brand h1 { font-size: 16px; font-weight: 800; color: #fff; line-height: 1.15; white-space: nowrap; }
 .ef-cmd-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
+.deck-icon { display: none; }
 .ef-cmd-btn, .ef-cmd-icon {
   min-height: 40px;
   border: 2px solid rgba(255, 243, 214, 0.25);
@@ -918,6 +919,12 @@ code { font-family: var(--ef-font-mono); font-size: 12px; padding: 2px 6px; bord
 
 @media (max-width: 560px) {
   .cmd-eyebrow { display: none; }
+  .deck-word { display: none; }
+  .deck-icon { display: inline; }
+  .ef-cmd-brand h1 { font-size: 14px; }
+  .ef-cmd-actions { gap: 4px; }
+  .ef-cmd-btn, .ef-cmd-icon { min-height: 38px; padding: 0 8px; font-size: 12px; }
+  .ef-cmd-icon { min-width: 36px; padding: 0; }
   .tel-cell { flex-direction: column; align-items: flex-start; gap: 0; padding: 6px 8px; }
   .tel-k { font-size: 10px; }
   .tel-cell strong { font-size: 13px; }
@@ -936,6 +943,85 @@ code { font-family: var(--ef-font-mono); font-size: 12px; padding: 2px 6px; bord
   .map-row { grid-template-columns: 1fr; }
   .turn-bar { flex-direction: column; align-items: stretch; }
   .turn-bar .ef-btn { width: 100%; }
+}
+
+/* ==========================================================================
+   大字體無障礙版本（data-text="large"）
+   放大所有可讀字級、按鈕與觸控目標；手機端自動改為單欄橫卡避免擠壓換行
+   ========================================================================== */
+:root[data-text="large"] .ef-eyebrow { font-size: 13px; }
+:root[data-text="large"] .tel-k { font-size: 12px; }
+:root[data-text="large"] .tel-cell strong { font-size: 18px; }
+:root[data-text="large"] .plate-head h2 { font-size: 26px; }
+:root[data-text="large"] .ef-tag { font-size: 13px; padding: 5px 12px; }
+:root[data-text="large"] .ef-btn { font-size: 17px; min-height: 52px; padding: 0 20px; }
+:root[data-text="large"] .ef-btn-lg { font-size: 18px; min-height: 56px; }
+
+:root[data-text="large"] .map-floor-k { font-size: 15px; }
+:root[data-text="large"] .node-type { font-size: 13px; }
+:root[data-text="large"] .node-name { font-size: 18px; }
+:root[data-text="large"] .map-node { min-height: 76px; }
+
+:root[data-text="large"] .enemy-tag { font-size: 12px; }
+:root[data-text="large"] .enemy-head h2 { font-size: 26px; }
+:root[data-text="large"] .enemy-desc { font-size: 15px; line-height: 1.5; }
+:root[data-text="large"] .intent-k { font-size: 12px; }
+:root[data-text="large"] .intent-label { font-size: 19px; }
+:root[data-text="large"] .intent-outcome { font-size: 14px; padding: 4px 10px; }
+
+:root[data-text="large"] .hp-k { font-size: 14px; min-width: 48px; }
+:root[data-text="large"] .hp-track { height: 18px; }
+:root[data-text="large"] .hp-text { font-size: 16px; min-width: 60px; }
+:root[data-text="large"] .shield-pill { font-size: 16px; padding: 5px 12px; }
+:root[data-text="large"] .energy-pill { font-size: 16px; padding: 5px 13px; }
+:root[data-text="large"] .e-pip { width: 13px; height: 13px; }
+:root[data-text="large"] .stat-chip { font-size: 14.5px; padding: 5px 11px; }
+:root[data-text="large"] .combat-log { font-size: 15.5px; padding: 8px 14px; min-height: 36px; }
+:root[data-text="large"] .pile-info,
+:root[data-text="large"] .pile-hint { font-size: 15px; }
+
+:root[data-text="large"] .hand-grid { grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 14px; }
+:root[data-text="large"] .play-card { min-height: 205px; padding: 10px 12px 12px 12px; }
+:root[data-text="large"] .card-cost { width: 38px; height: 38px; font-size: 19px; top: -11px; left: -9px; }
+:root[data-text="large"] .card-pillar-pill { font-size: 12px; }
+:root[data-text="large"] .card-info-btn { min-width: 30px; min-height: 30px; font-size: 15px; }
+:root[data-text="large"] .card-name { font-size: 19px; }
+:root[data-text="large"] .card-badge { font-size: 14px; padding: 3px 10px; }
+:root[data-text="large"] .card-desc { font-size: 15px; line-height: 1.5; }
+:root[data-text="large"] .card-quest { font-size: 12px; }
+:root[data-text="large"] .card-tip-inline { font-size: 14px; line-height: 1.5; }
+
+:root[data-text="large"] .choice-card { font-size: 17px; padding: 16px 18px; min-height: 64px; line-height: 1.5; }
+:root[data-text="large"] .ef-notice { font-size: 16px; line-height: 1.65; }
+:root[data-text="large"] .welcome-title { font-size: 36px; }
+:root[data-text="large"] .welcome-desc { font-size: 18px; }
+:root[data-text="large"] .wl-chip { font-size: 14px; padding: 6px 12px; }
+:root[data-text="large"] .modal-head h3 { font-size: 24px; }
+:root[data-text="large"] .info-row { font-size: 17px; }
+:root[data-text="large"] .info-row strong { font-size: 13px; }
+:root[data-text="large"] .muted-text { font-size: 16px; }
+:root[data-text="large"] input[type="text"] { font-size: 17px; min-height: 52px; }
+:root[data-text="large"] .toast { font-size: 16px; padding: 11px 18px; }
+
+@media (max-width: 560px) {
+  :root[data-text="large"] .hand-grid { grid-template-columns: 1fr; }
+  :root[data-text="large"] .play-card {
+    display: grid;
+    grid-template-columns: 74px 1fr;
+    grid-template-rows: auto auto auto;
+    align-items: center;
+    text-align: left;
+    min-height: 108px;
+    column-gap: 10px;
+    row-gap: 4px;
+    padding: 10px 12px;
+  }
+  :root[data-text="large"] .card-top { grid-column: 1 / -1; padding-left: 30px; min-height: 28px; }
+  :root[data-text="large"] .card-pillar-pill { display: inline; font-size: 12px; }
+  :root[data-text="large"] .card-art { grid-column: 1; grid-row: 2; height: 60px; }
+  :root[data-text="large"] .card-art svg { height: 48px; }
+  :root[data-text="large"] .card-body { grid-column: 2; grid-row: 2; align-items: flex-start; }
+  :root[data-text="large"] .card-foot { grid-column: 1 / -1; grid-row: 3; }
 }
 
 @media (prefers-reduced-motion: reduce) {

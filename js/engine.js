@@ -85,6 +85,9 @@
       evolvedLog: [],
       rewardChoices: [],
       currentEvent: null,
+      difficulty: "normal",
+      pendingDebuffs: { ruminate: 0, distract: 0, critic: 0 },
+      pendingPostEvent: false,
       combat: null,
       lastLog: []
     };
@@ -166,25 +169,35 @@
 
   function startCombat(run, enemyId, opts = {}) {
     const eDef = ML.ENEMIES[enemyId] || ML.ENEMIES.rumination;
+    const diff = ML.DIFFICULTIES?.[opts.difficulty || run.difficulty] || { hpMult: 1, strBonus: 0 };
     const rng = getRunRng(run);
     const drawPile = shuffle(run.deck.map(x => ({ ...x })), rng);
-    const maxHp = typeof opts.enemyMaxHp === "number" && opts.enemyMaxHp > 0 ? opts.enemyMaxHp : eDef.maxHp;
+    const maxHp = typeof opts.enemyMaxHp === "number" && opts.enemyMaxHp > 0
+      ? opts.enemyMaxHp
+      : Math.round(eDef.maxHp * (diff.hpMult || 1));
     const curHp = typeof opts.enemyHp === "number" ? Math.max(0, Math.min(maxHp, opts.enemyHp)) : maxHp;
+    const pd = run.pendingDebuffs || {};
+    const startDebuffs = {
+      ruminate: pd.ruminate || 0,
+      distract: pd.distract || 0,
+      critic: pd.critic || 0
+    };
+    run.pendingDebuffs = { ruminate: 0, distract: 0, critic: 0 };
     run.combat = {
       enemyId: eDef.id,
       enemyName: eDef.name,
       enemyHp: curHp,
       enemyMaxHp: maxHp,
-      enemyStr: opts.enemyStr || 0,
+      enemyStr: typeof opts.enemyStr === "number" ? opts.enemyStr : (diff.strBonus || 0),
       intentIdx: opts.intentIdx || 0,
       turn: 1,
       energy: 3,
       maxEnergy: 3,
       block: 0,
       combo: 0,
-      debuffs: { ruminate: 0, distract: 0, critic: 0 },
+      debuffs: startDebuffs,
       ally: null, // { name, turns, dmg, block, cleanseCritic }
-      powers: { anchor: 0, long: 0, focus: 0 },
+      powers: { anchor: 0, long: 0, focus: 0, clarity: 0 },
       drawPile,
       hand: [],
       discardPile: [],
@@ -192,14 +205,14 @@
       turnEvents: []
     };
     run.screen = "combat";
-    run.lastLog = [`遭遇「${eDef.name}」`];
+    run.lastLog = [`遭遇「${eDef.name}」${diff.strBonus > 0 ? `（${diff.name}難度）` : ""}`];
     drawCards(run, 5);
     return run;
   }
 
   function applySupportBuff(run, kind, amount = 0) {
     const c = run.combat;
-    if (!c || run.screen !== "combat") return "";
+    if (!c) return "";
     if (kind === "shield" || kind === "team_shield" || kind === "acr") {
       const add = Math.max(0, amount || 4);
       c.block += add;
@@ -211,9 +224,14 @@
     }
     if (kind === "heal") {
       const add = Math.max(0, amount || 4);
+      const wasDown = run.hp <= 0 || run.screen === "defeat";
       const before = run.hp;
-      run.hp = Math.min(run.maxHp, run.hp + add);
+      run.hp = Math.min(run.maxHp, Math.max(0, run.hp) + add);
       const real = run.hp - before;
+      if (wasDown && run.hp > 0 && c.enemyHp > 0) {
+        run.screen = "combat";
+        return `隊友救起復活！HP +${real}`;
+      }
       return real > 0 ? `回復 HP +${real}` : "HP 已滿";
     }
     if (kind === "draw") {
@@ -484,6 +502,23 @@
         c.energy += 1;
         summary += "：抽 2，能量 +1";
         break;
+      case "epic_flow":
+        c.energy += 2;
+        drawCards(run, 3);
+        c.combo += 2;
+        summary += "：能量 +2，抽 3，連段 +2";
+        break;
+      case "epic_unity": {
+        c.block += 12;
+        const cl = cleanseDebuffs(run, 2);
+        summary += `：護盾 +12，淨化 ${cl} 層`;
+        break;
+      }
+      case "epic_clarity":
+        c.powers.clarity = (c.powers.clarity || 0) + 1;
+        run.stats.powersPlayed += 1;
+        summary += "：常駐啟動（每回合攻擊4、護盾+4、抽1）";
+        break;
     }
 
     // 每次打出非基礎牌都會增加連段（E 類效果明顯）
@@ -512,18 +547,29 @@
     return { ok: true, summary, evolved, combatWon, enemyHpDelta, blockDelta, hpDelta };
   }
 
-  function finishCombatVictory(run) {
+  function finishCombatVictory(run, opts = {}) {
     const isBoss = ML.ENEMIES[run.combat.enemyId]?.isBoss;
+    const diff = ML.DIFFICULTIES?.[run.difficulty] || { epicChance: 0.08, postHeal: 0 };
     run.stats.wins += 1;
     const evolved = checkEvolutions(run);
+    if (diff.postHeal > 0) {
+      run.hp = Math.min(run.maxHp, run.hp + diff.postHeal);
+    }
     run.combat = null;
     run.floor += 1;
     if (isBoss) {
       run.screen = "victory";
       run.rewardChoices = [];
+      run.pendingPostEvent = false;
     } else {
       const rng = getRunRng(run);
-      run.rewardChoices = shuffle(ML.REWARD_POOL, rng).slice(0, 3);
+      const picks = shuffle(ML.REWARD_POOL, rng).slice(0, 3);
+      if (Array.isArray(ML.EPIC_POOL) && ML.EPIC_POOL.length && rng() < (diff.epicChance || 0)) {
+        const epicCard = ML.EPIC_POOL[Math.floor(rng() * ML.EPIC_POOL.length)];
+        picks[0] = epicCard;
+      }
+      run.rewardChoices = picks;
+      run.pendingPostEvent = opts.withPostEvent !== false;
       run.screen = "reward";
     }
     return evolved;
@@ -588,9 +634,18 @@
     c.turn += 1;
     c.discardPile.push(...c.hand);
     c.hand = [];
-    c.block = c.powers.anchor * 4;
+    const clarity = c.powers.clarity || 0;
+    c.block = c.powers.anchor * 4 + clarity * 4;
     c.combo = c.powers.anchor;
     c.energy = c.maxEnergy + c.powers.focus;
+    if (clarity > 0) {
+      const cd = dealProgress(run, clarity * 4);
+      pushLog(run, `頓悟時刻：自動攻擊 ${cd}、護盾 +${clarity * 4}`);
+      if (c.enemyHp <= 0) {
+        finishCombatVictory(run);
+        return { ok: true, won: true, hpLost: Math.max(0, beforeHp - run.hp) };
+      }
+    }
 
     // 反芻回合開始扣血
     if (c.debuffs.ruminate > 0) {
@@ -604,7 +659,7 @@
       }
     }
 
-    let drawCount = 5 + c.powers.focus;
+    let drawCount = 5 + c.powers.focus + clarity;
     if (c.debuffs.distract > 0) {
       drawCount = Math.max(3, drawCount - 1);
       c.debuffs.distract -= 1;
@@ -630,12 +685,7 @@
     return true;
   }
 
-  function resolveEventOption(run, optIdx) {
-    const ev = ML.EVENTS.find(e => e.id === run.currentEvent);
-    const opt = ev?.options[optIdx];
-    if (!opt) return "";
-    const ef = opt.effect || {};
-    const notes = [];
+  function applyEventEffect(run, ef, notes) {
     if (ef.heal) {
       run.hp = Math.min(run.maxHp, run.hp + ef.heal);
       notes.push(`HP +${ef.heal}`);
@@ -643,6 +693,19 @@
     if (ef.dmg) {
       run.hp = Math.max(1, run.hp - ef.dmg);
       notes.push(`HP −${ef.dmg}`);
+    }
+    if (ef.addEpic && Array.isArray(ML.EPIC_POOL) && ML.EPIC_POOL.length) {
+      const pick = ML.EPIC_POOL[Math.floor(nextRand(run) * ML.EPIC_POOL.length)];
+      addCardToDeck(run, pick);
+      notes.push(`大成功！獲得稀有牌「${ML.CARDS[pick].name}」`);
+    }
+    if (ef.debuff) {
+      run.pendingDebuffs = run.pendingDebuffs || { ruminate: 0, distract: 0, critic: 0 };
+      for (const [k, v] of Object.entries(ef.debuff)) {
+        run.pendingDebuffs[k] = (run.pendingDebuffs[k] || 0) + v;
+        const dname = ML.DEBUFF_INFO[k]?.name || k;
+        notes.push(`下戰帶 ${dname} ${v}`);
+      }
     }
     if (ef.addCard) {
       addCardToDeck(run, ef.addCard);
@@ -663,13 +726,32 @@
         notes.push(`移除「${ML.CARDS[removed.id].name}」`);
       }
     }
+  }
+
+  function resolveEventOption(run, optIdx, opts = {}) {
+    const ev = ML.EVENTS.find(e => e.id === run.currentEvent);
+    const opt = ev?.options[optIdx];
+    if (!opt) return "";
+    const ef = opt.effect || {};
+    const notes = [];
+    if (ef.risk) {
+      const win = nextRand(run) < (ef.risk.chance || 0.5);
+      applyEventEffect(run, win ? (ef.risk.good || {}) : (ef.risk.bad || {}), notes);
+      if (!win && notes.length === 0) notes.push("運氣不佳，未獲得獎勵");
+    } else {
+      applyEventEffect(run, ef, notes);
+    }
     run.currentEvent = null;
-    run.floor += 1;
-    run.screen = "map";
+    if (opts.advanceFloor !== false) {
+      run.floor += 1;
+    }
+    if (!opts.stayOnScreen) {
+      run.screen = "map";
+    }
     return notes.join("、");
   }
 
-  function resolveRest(run, choice) {
+  function resolveRest(run, choice, opts = {}) {
     if (choice === "heal") {
       const amt = 14;
       run.hp = Math.min(run.maxHp, run.hp + amt);
@@ -677,8 +759,12 @@
       const idx = run.deck.findIndex(c => c.id === "base_push" || c.id === "base_buf");
       if (idx !== -1) run.deck.splice(idx, 1);
     }
-    run.floor += 1;
-    run.screen = "map";
+    if (opts.advanceFloor !== false) {
+      run.floor += 1;
+    }
+    if (!opts.stayOnScreen) {
+      run.screen = "map";
+    }
   }
 
   function pickReward(run, cardId) {
@@ -686,7 +772,17 @@
       addCardToDeck(run, cardId);
     }
     run.rewardChoices = [];
-    run.screen = "map";
+    // Post-combat always presents an event/rest choice!
+    if (run.pendingPostEvent) {
+      run.pendingPostEvent = false;
+      const riskEvents = ML.EVENTS.filter(e => e.id === "ev_gamble" || e.id === "ev_overtime");
+      const allEvents = riskEvents.length && nextRand(run) < 0.65 ? riskEvents : ML.EVENTS;
+      const picked = allEvents[Math.floor(nextRand(run) * allEvents.length)];
+      run.currentEvent = picked.id;
+      run.screen = "post_event";
+    } else {
+      run.screen = "map";
+    }
   }
 
   function getDeckPillarCounts(run) {

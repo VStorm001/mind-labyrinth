@@ -177,6 +177,46 @@
       badge: "🃏2 ⚡+1",
       desc: "抽 2，能量 +1（每場限 1 次）。",
       tip: "已完成目標進化：能主動調節一整回合的行動餘裕。"
+    },
+
+    // 超級好牌（稀有／高難度與高風險事件獎勵）
+    epic_flow: {
+      id: "epic_flow", name: "心流爆發 ★稀有", pillar: "E", cost: 0, type: "skill", epic: true, exhaust: true,
+      badge: "⚡+2 🃏3",
+      desc: "能量 +2，抽 3，連段 +2（每場限 1 次）。",
+      tip: "深度投入後的爆發窗口：一次打開整回合的高效率操作。"
+    },
+    epic_unity: {
+      id: "epic_unity", name: "彼此托底 ★稀有", pillar: "R", cost: 1, type: "ally", epic: true, exhaust: true,
+      badge: "🛡️12 ❤️+8",
+      desc: "護盾 +12，淨化 2 層負面；協力：全隊回復 HP +8 與護盾 +6（限 1 次）。",
+      tip: "可靠的互助網絡能在高壓危機時接住所有人。"
+    },
+    epic_clarity: {
+      id: "epic_clarity", name: "頓悟時刻 ★稀有", pillar: "M", cost: 1, type: "power", epic: true,
+      badge: "✨ 強常駐",
+      desc: "每回合自動 攻擊 4、護盾 +4、抽牌 +1（常駐）。",
+      tip: "看清真正重要的事，讓每一步都同時兼顧產出與穩健。"
+    }
+  };
+
+  ML.EPIC_POOL = ["epic_flow", "epic_unity", "epic_clarity"];
+
+  ML.DIFFICULTIES = {
+    normal: {
+      id: "normal", name: "輕鬆", icon: "🟢",
+      hpMult: 1.0, strBonus: 0, epicChance: 0.08, postHeal: 0,
+      desc: "敵人原始數值 · 一般獎勵"
+    },
+    hard: {
+      id: "hard", name: "進階", icon: "🟡",
+      hpMult: 1.25, strBonus: 2, epicChance: 0.40, postHeal: 3,
+      desc: "敵 HP ×1.25 · 攻擊 +2 · 40% 掉稀有強卡"
+    },
+    extreme: {
+      id: "extreme", name: "挑戰", icon: "🔴",
+      hpMult: 1.55, strBonus: 4, epicChance: 1.0, postHeal: 6,
+      desc: "敵 HP ×1.55 · 攻擊 +4 · 必掉稀有強卡"
     }
   };
 
@@ -282,6 +322,42 @@
       options: [
         { label: "約前輩聊 15 分鐘（獲得「請教前輩」）", effect: { addCard: "r_mentor" } },
         { label: "拆小步自己推（獲得「專注通道」）", effect: { addCard: "e_channel" } }
+      ]
+    },
+    {
+      id: "ev_gamble",
+      title: "未知的捷徑（高風險抉擇）",
+      desc: "眼前有一條省時但狀況不明的岔路，你敢試試看嗎？",
+      options: [
+        {
+          label: "🎲 放手一搏：50% 獲「稀有超級好牌」／ 50% 扣 8 HP 並帶反芻 2",
+          effect: {
+            risk: {
+              chance: 0.5,
+              good: { addEpic: true },
+              bad: { dmg: 8, debuff: { ruminate: 2 } }
+            }
+          }
+        },
+        { label: "🛌 穩健整頓：回復 HP +10", effect: { heal: 10 } }
+      ]
+    },
+    {
+      id: "ev_overtime",
+      title: "深夜靈感（高風險抉擇）",
+      desc: "腦中突然閃過大膽做法，硬熬可能會分心與自責，但成功回報很高。",
+      options: [
+        {
+          label: "🎲 趁熱推進：55% 獲「稀有超級好牌」＋ HP +5 ／ 45% 帶分心 2＋批判 2",
+          effect: {
+            risk: {
+              chance: 0.55,
+              good: { addEpic: true, heal: 5 },
+              bad: { debuff: { distract: 2, critic: 2 } }
+            }
+          }
+        },
+        { label: "🧹 整理節奏：移除 1 張基礎牌並 HP +4", effect: { trimStarter: true, heal: 4 } }
       ]
     }
   ];

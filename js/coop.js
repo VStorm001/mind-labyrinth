@@ -163,9 +163,10 @@
     return out;
   }
 
-  function scaleEnemyHp(baseHp, playerCount) {
+  function scaleEnemyHp(baseHp, playerCount, difficulty = "normal") {
     const n = Math.max(1, Math.min(4, Number(playerCount) || 1));
-    return Math.round(baseHp * (1 + 0.7 * (n - 1)));
+    const mult = ML.DIFFICULTIES?.[difficulty]?.hpMult || 1.0;
+    return Math.round(baseHp * (1 + 0.7 * (n - 1)) * mult);
   }
 
   function getShareUrl(code) {
@@ -481,24 +482,26 @@
     } catch {}
   }
 
-  async function hostStartCombat(floorIdx, enemyDef) {
+  async function hostStartCombat(floorIdx, enemyDef, difficulty = "normal") {
     if (!isActive() || !isHost()) return;
     const players = lastRoom?.players || {};
     const activeCount = Math.max(1, Object.values(players).filter(p => p.online !== false).length);
-    const maxHp = scaleEnemyHp(enemyDef.maxHp, activeCount);
+    const diff = ML.DIFFICULTIES?.[difficulty] || ML.DIFFICULTIES?.normal || { id: "normal", name: "輕鬆", hpMult: 1, strBonus: 0 };
+    const maxHp = scaleEnemyHp(enemyDef.maxHp, activeCount, diff.id);
     const combatId = Date.now();
     // Do NOT pre-set lastCombatId or lastRoundToken — let Firebase echo trigger BOTH Host & Guests identically!
     const updates = {
       status: "combat",
       floor: floorIdx,
       turn: 1,
+      difficulty: diff.id,
       combat: {
         combatId,
         enemyId: enemyDef.id,
         enemyName: enemyDef.name,
         enemyHp: maxHp,
         enemyMaxHp: maxHp,
-        enemyStr: 0,
+        enemyStr: diff.strBonus || 0,
         intentIdx: 0,
         roundToken: 1
       }
@@ -507,7 +510,13 @@
       updates[`players/${pid}/ready`] = false;
     }
     await db.ref(`rooms/${activeCode}`).update(updates);
-    await pushLog(`隊伍（${activeCount} 人）遭遇「${enemyDef.name}」HP ${maxHp}`);
+    await pushLog(`隊伍（${activeCount} 人・${diff.name}）遭遇「${enemyDef.name}」HP ${maxHp}`);
+  }
+
+  async function hostSetDifficulty(difficulty) {
+    if (!isActive() || !isHost()) return;
+    if (!ML.DIFFICULTIES?.[difficulty]) return;
+    await db.ref(`rooms/${activeCode}`).update({ difficulty });
   }
 
   async function hostAdvanceRound(enemyIntentIdx, nextTurn) {
@@ -538,6 +547,10 @@
     if (!isActive() || !isHost()) return;
     const updates = { status };
     if (typeof nextFloor === "number") updates.floor = nextFloor;
+    const players = lastRoom?.players || {};
+    for (const pid of Object.keys(players)) {
+      updates[`players/${pid}/ready`] = false;
+    }
     await db.ref(`rooms/${activeCode}`).update(updates);
   }
 
@@ -569,6 +582,7 @@
     pushLog,
     hostStartCombat,
     hostAdvanceRound,
+    hostSetDifficulty,
     hostSetStatus,
     scaleEnemyHp,
     getShareUrl,

@@ -40,48 +40,58 @@
     return `MAZE-${n}`;
   }
 
+  function getDeckLimit() {
+    return ML.DECK_LIMIT || 10;
+  }
+
+  function getHandLimit() {
+    return ML.HAND_LIMIT || 6;
+  }
+
+  function getBaseDraw() {
+    return ML.BASE_DRAW || 4;
+  }
+
+  function getEnemyStartBlock(enemyDef, curHp, maxHp) {
+    if (!enemyDef) return 0;
+    if (enemyDef.isBoss && curHp < maxHp * 0.5) return 0; // Boss rage phase drops armor!
+    return enemyDef.startBlock || 0;
+  }
+
   // ---------------------------------------------------------------------------
-  // Run creation & 5-floor branching maze
+  // Run creation (STRICTLY 5 combat floors — NO skip-combat event/rest nodes!)
   // ---------------------------------------------------------------------------
-  function createRun(seedInput, starterId = "cleanse") {
+  function createRun(seedInput, roleId = "tank") {
     const seed = String(seedInput || randomSeedString()).trim().toUpperCase().slice(0, 14) || randomSeedString();
     const rng = makeRng(hashSeed(seed));
-    const enemyPool = shuffle(["rumination", "notif", "compare", "dump"], rng);
-    const eventPool = shuffle(ML.EVENTS.map(e => e.id), rng);
+    const enemyPool = shuffle(["notif", "compare", "rumination", "dump"], rng);
 
     const floors = [
-      [{ id: "f1a", type: "combat", enemyId: enemyPool[0], label: "壓力遭遇" }],
-      [
-        { id: "f2a", type: "combat", enemyId: enemyPool[1], label: "壓力遭遇" },
-        { id: "f2b", type: "event", eventId: eventPool[0], label: "互助事件" }
-      ],
-      [
-        { id: "f3a", type: "combat", enemyId: enemyPool[2], label: "壓力遭遇" },
-        { id: "f3b", type: "rest", label: "短暫喘息" }
-      ],
-      [
-        { id: "f4a", type: "event", eventId: eventPool[1], label: "價值抉擇" },
-        { id: "f4b", type: "combat", enemyId: enemyPool[3], label: "進階壓力" }
-      ],
-      [{ id: "f5a", type: "boss", enemyId: "boss_deadline", label: "死線風暴" }]
+      [{ id: "f1a", type: "combat", enemyId: enemyPool[0], label: "第 1 層戰鬥" }],
+      [{ id: "f2a", type: "combat", enemyId: enemyPool[1], label: "第 2 層戰鬥" }],
+      [{ id: "f3a", type: "combat", enemyId: enemyPool[2], label: "第 3 層戰鬥" }],
+      [{ id: "f4a", type: "combat", enemyId: enemyPool[3], label: "第 4 層戰鬥" }],
+      [{ id: "f5a", type: "boss", enemyId: "boss_deadline", label: "第 5 層首領戰" }]
     ];
 
-    const starter = ML.STARTER_DECKS?.[starterId]?.cards || ML.STARTER_DECK;
+    const roleKey = ML.STARTER_DECKS?.[roleId] ? roleId : "tank";
+    const starter = ML.STARTER_DECKS[roleKey];
     let nextUid = 1;
-    const deck = starter.map(cid => ({ uid: `c${nextUid++}`, id: cid }));
+    const deck = starter.cards.map(cid => ({ uid: `c${nextUid++}`, id: cid, upgraded: false }));
 
     return {
-      v: 1,
+      v: 2,
       seed,
-      starterId: ML.STARTER_DECKS?.[starterId] ? starterId : "cleanse",
+      role: roleKey,
+      starterId: roleKey,
       rngState: hashSeed(seed) ^ 0x9e3779b9,
       nextUid,
-      screen: "map", // "map" | "combat" | "reward" | "post_event" | "event" | "rest" | "victory" | "defeat" | "tutorial_done"
-      floor: 0,      // next floor index to choose (0..4)
-      visited: [],   // chosen node ids
+      screen: "map", // map | combat | prep | reward | post_event | coop_wait | victory | defeat | tutorial_done
+      floor: 0,
+      visited: [],
       floors,
-      hp: 40,
-      maxHp: 40,
+      hp: starter.maxHp,
+      maxHp: starter.maxHp,
       deck,
       stats: { comboPlays: 0, cleansed: 0, wins: 0, powersPlayed: 0, alliesUsed: 0 },
       evolvedLog: [],
@@ -96,17 +106,20 @@
   }
 
   function createTutorialRun() {
-    const r = createRun("TUT-01", "cleanse");
+    const r = createRun("TUT-01", "support");
     r.isTutorial = true;
+    r.hp = 42;
+    r.maxHp = 42;
     let uid = 100;
     const handCards = ["e_minstep", "base_buf", "p_attr", "r_ask", "p_breathe"];
-    const drawCardsList = ["base_push", "e_channel", "p_notice", "base_buf", "base_push"];
-    r.deck = [...handCards, ...drawCardsList].map(id => ({ uid: `t${uid++}`, id }));
+    const drawCardsList = ["base_push", "e_channel", "p_notice", "base_buf"];
+    r.deck = [...handCards, ...drawCardsList].slice(0, 8).map(id => ({ uid: `t${uid++}`, id, upgraded: false }));
     r.combat = {
       enemyId: "tutorial_dummy",
       enemyName: ML.ENEMIES.tutorial_dummy.name,
       enemyHp: 22,
       enemyMaxHp: 22,
+      enemyBlock: 0,
       enemyStr: 0,
       intentIdx: 0,
       turn: 1,
@@ -116,16 +129,41 @@
       combo: 0,
       debuffs: { ruminate: 1, distract: 1, critic: 0 },
       ally: null,
-      powers: { anchor: 0, long: 0, focus: 0, clarity: 0 },
-      drawPile: drawCardsList.map((id, i) => ({ uid: `td${i}`, id })),
-      hand: handCards.map((id, i) => ({ uid: `th${i}`, id })),
+      powers: { anchor: 0, long: 0, focus: 0, clarity: 0, blueprint: 0 },
+      drawPile: drawCardsList.map((id, i) => ({ uid: `td${i}`, id, upgraded: false })),
+      hand: handCards.map((id, i) => ({ uid: `th${i}`, id, upgraded: false })),
       discardPile: [],
       exhaustPile: [],
       turnEvents: []
     };
     r.screen = "combat";
-    r.lastLog = ["教學關卡開始！先點「具體歸因」或「拉回此刻」體驗清負面，再打「切入最小步」與「開口求助」"];
+    r.lastLog = ["教學關卡開始！先點「具體歸因」或「拉回此刻」清除負面狀態。"];
     return r;
+  }
+
+  function normalizeRun(run) {
+    if (!run) return null;
+    if (!run.role) run.role = run.starterId && ML.STARTER_DECKS?.[run.starterId] ? run.starterId : "tank";
+    if (!run.pendingDebuffs) run.pendingDebuffs = { ruminate: 0, distract: 0, critic: 0 };
+    if (Array.isArray(run.deck)) {
+      for (const c of run.deck) {
+        if (typeof c.upgraded !== "boolean") c.upgraded = false;
+      }
+    }
+    // Always enforce 5 combat floors even when resuming an older saved run
+    if (Array.isArray(run.floors) && run.floors.length === 5) {
+      run.floors = run.floors.map((nodes, fi) => {
+        const cb = nodes.find(n => n.type === "combat" || n.type === "boss");
+        return cb ? [cb] : nodes;
+      });
+    }
+    if (run.combat && typeof run.combat.enemyBlock !== "number") {
+      run.combat.enemyBlock = 0;
+    }
+    if (run.combat && run.combat.powers && typeof run.combat.powers.blueprint !== "number") {
+      run.combat.powers.blueprint = 0;
+    }
+    return run;
   }
 
   function nextRand(run) {
@@ -143,11 +181,36 @@
     return ML.CARDS[cardInstance.id];
   }
 
-  function addCardToDeck(run, cardId) {
-    if (!ML.CARDS[cardId]) return null;
-    const inst = { uid: `c${run.nextUid++}`, id: cardId };
+  function canUpgradeCard(run, cardInst) {
+    if (!run || !cardInst || cardInst.upgraded) return false;
+    const def = ML.CARDS[cardInst.id];
+    if (!def || def.junk || def.evolved || def.epic) return false;
+    // STRICT: Only cards matching the player's own role can be upgraded!
+    return def.role === run.role;
+  }
+
+  function getCardDisplayName(cardInst) {
+    const def = ML.CARDS[cardInst.id];
+    if (!def) return cardInst.id;
+    return cardInst.upgraded ? `${def.name}+` : def.name;
+  }
+
+  function addCardToDeck(run, cardId, replaceUid = null) {
+    if (!ML.CARDS[cardId]) return { ok: false, reason: "無效卡牌" };
+    if (replaceUid) {
+      const idx = run.deck.findIndex(c => c.uid === replaceUid);
+      if (idx !== -1) {
+        const old = run.deck[idx];
+        run.deck[idx] = { uid: `c${run.nextUid++}`, id: cardId, upgraded: false };
+        return { ok: true, replaced: ML.CARDS[old.id]?.name || old.id, added: ML.CARDS[cardId].name };
+      }
+    }
+    if (run.deck.length >= getDeckLimit()) {
+      return { ok: false, reason: `牌庫已滿（上限 ${getDeckLimit()} 張），請選擇替換舊牌` };
+    }
+    const inst = { uid: `c${run.nextUid++}`, id: cardId, upgraded: false };
     run.deck.push(inst);
-    return inst;
+    return { ok: true, added: ML.CARDS[cardId].name };
   }
 
   function checkEvolutions(run) {
@@ -161,6 +224,7 @@
           if (val >= def.quest.target) {
             const oldName = def.name;
             inst.id = def.quest.evolveTo;
+            inst.upgraded = false;
             const newName = ML.CARDS[inst.id].name;
             newly.push(`${oldName} → ${newName}`);
           }
@@ -181,20 +245,31 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Combat engine
+  // Combat engine (with hand limit = 6, enemyBlock, Boss phase 2, pierce!)
   // ---------------------------------------------------------------------------
   function drawCards(run, count) {
     const c = run.combat;
+    const limit = getHandLimit();
     const rng = getRunRng(run);
+    let drawn = 0;
+    let blocked = 0;
     for (let i = 0; i < count; i++) {
-      if (c.hand.length >= 8) break;
+      if (c.hand.length >= limit) {
+        blocked += 1;
+        continue;
+      }
       if (c.drawPile.length === 0) {
         if (c.discardPile.length === 0) break;
         c.drawPile = shuffle(c.discardPile, rng);
         c.discardPile = [];
       }
       c.hand.push(c.drawPile.pop());
+      drawn += 1;
     }
+    if (blocked > 0) {
+      pushLog(run, `手牌已滿（上限 ${limit} 張），${blocked} 張無法抽入`);
+    }
+    return drawn;
   }
 
   function pushLog(run, msg) {
@@ -203,7 +278,7 @@
   }
 
   function startCombat(run, enemyId, opts = {}) {
-    const eDef = ML.ENEMIES[enemyId] || ML.ENEMIES.rumination;
+    const eDef = ML.ENEMIES[enemyId] || ML.ENEMIES.notif;
     const diff = ML.DIFFICULTIES?.[opts.difficulty || run.difficulty] || { hpMult: 1, strBonus: 0 };
     const rng = getRunRng(run);
     const drawPile = shuffle(run.deck.map(x => ({ ...x })), rng);
@@ -211,6 +286,7 @@
       ? opts.enemyMaxHp
       : Math.round(eDef.maxHp * (diff.hpMult || 1));
     const curHp = typeof opts.enemyHp === "number" ? Math.max(0, Math.min(maxHp, opts.enemyHp)) : maxHp;
+    const eBlock = typeof opts.enemyBlock === "number" ? opts.enemyBlock : getEnemyStartBlock(eDef, curHp, maxHp);
     const pd = run.pendingDebuffs || {};
     const startDebuffs = {
       ruminate: pd.ruminate || 0,
@@ -223,6 +299,7 @@
       enemyName: eDef.name,
       enemyHp: curHp,
       enemyMaxHp: maxHp,
+      enemyBlock: eBlock,
       enemyStr: typeof opts.enemyStr === "number" ? opts.enemyStr : (diff.strBonus || 0),
       intentIdx: opts.intentIdx || 0,
       turn: 1,
@@ -231,8 +308,8 @@
       block: 0,
       combo: 0,
       debuffs: startDebuffs,
-      ally: null, // { name, turns, dmg, block, cleanseCritic }
-      powers: { anchor: 0, long: 0, focus: 0, clarity: 0 },
+      ally: null,
+      powers: { anchor: 0, long: 0, focus: 0, clarity: 0, blueprint: 0 },
       drawPile,
       hand: [],
       discardPile: [],
@@ -240,8 +317,8 @@
       turnEvents: []
     };
     run.screen = "combat";
-    run.lastLog = [`遭遇「${eDef.name}」${diff.strBonus > 0 ? `（${diff.name}難度）` : ""}`];
-    drawCards(run, 5);
+    run.lastLog = [`遭遇「${eDef.name}」${eBlock > 0 ? `（敵盾 ${eBlock}）` : ""}`];
+    drawCards(run, getBaseDraw());
     return run;
   }
 
@@ -270,21 +347,39 @@
       return real > 0 ? `回復 HP +${real}` : "HP 已滿";
     }
     if (kind === "draw") {
-      drawCards(run, Math.max(1, amount || 1));
-      return `抽 ${Math.max(1, amount || 1)} 張牌`;
+      const d = drawCards(run, Math.max(1, amount || 1));
+      return d > 0 ? `抽 ${d} 張牌` : `手牌已滿（${getHandLimit()} 張）`;
     }
     return "";
   }
 
-  function dealProgress(run, baseAmount) {
+  // Deals damage respecting enemyBlock unless pierce === true OR combo >= 3!
+  function dealProgress(run, baseAmount, opts = {}) {
     const c = run.combat;
     let amt = baseAmount;
     if (c.debuffs.critic > 0) {
       amt = Math.floor(amt * 0.7);
       c.debuffs.critic = Math.max(0, c.debuffs.critic - 1);
     }
-    c.enemyHp = Math.max(0, c.enemyHp - amt);
-    return amt;
+    const pierce = Boolean(opts.pierce || c.combo >= 3);
+    let blocked = 0;
+    let hpDmg = amt;
+    if (!pierce && c.enemyBlock > 0) {
+      blocked = Math.min(c.enemyBlock, amt);
+      c.enemyBlock -= blocked;
+      hpDmg = amt - blocked;
+    }
+    if (hpDmg > 0) {
+      c.enemyHp = Math.max(0, c.enemyHp - hpDmg);
+    }
+    return { total: amt, hpDmg, blocked, pierce };
+  }
+
+  function fmtDmg(res) {
+    if (res.pierce && res.hpDmg > 0) return `穿透 ${res.hpDmg}`;
+    if (res.blocked > 0 && res.hpDmg > 0) return `攻擊 ${res.hpDmg}（破盾 ${res.blocked}）`;
+    if (res.blocked > 0) return `削盾 ${res.blocked}`;
+    return `攻擊 ${res.hpDmg}`;
   }
 
   function cleanseDebuffs(run, maxLayers) {
@@ -299,9 +394,8 @@
     if (removed > 0) {
       run.stats.cleansed += removed;
       if (c.powers.long > 0) {
-        const bonus = 4 * c.powers.long * removed;
-        c.enemyHp = Math.max(0, c.enemyHp - bonus);
-        pushLog(run, `長期視角：淨化額外攻擊 ${bonus}`);
+        const res = dealProgress(run, 5 * c.powers.long * removed, { pierce: true });
+        pushLog(run, `長期視角：淨化${fmtDmg(res)}`);
       }
     }
     return removed;
@@ -310,10 +404,10 @@
   function triggerAlly(run, times = 1) {
     const c = run.combat;
     if (!c.ally) return 0;
-    let totalDmg = 0;
+    let totalHpDmg = 0;
     for (let i = 0; i < times; i++) {
       if (c.ally.dmg > 0) {
-        totalDmg += dealProgress(run, c.ally.dmg);
+        totalHpDmg += dealProgress(run, c.ally.dmg).hpDmg;
       }
       if (c.ally.block > 0) {
         c.block += c.ally.block;
@@ -323,38 +417,38 @@
         run.stats.cleansed += 1;
       }
       if (c.powers.long > 0) {
-        const b = 4 * c.powers.long;
-        c.enemyHp = Math.max(0, c.enemyHp - b);
-        totalDmg += b;
+        totalHpDmg += dealProgress(run, 5 * c.powers.long, { pierce: true }).hpDmg;
       }
       run.stats.alliesUsed += 1;
     }
-    return totalDmg;
+    return totalHpDmg;
   }
 
   function getEnemyIntent(combat) {
     const eDef = ML.ENEMIES[combat.enemyId];
-    const base = eDef.intents[combat.intentIdx % eDef.intents.length];
+    const inRage = Boolean(eDef.isBoss && eDef.rageIntents && combat.enemyHp < combat.enemyMaxHp * 0.5);
+    const list = inRage ? eDef.rageIntents : eDef.intents;
+    const base = list[combat.intentIdx % list.length];
     if (base.type === "attack") {
       const dmg = base.dmg + combat.enemyStr;
-      return { ...base, dmg, totalDmg: dmg, label: `攻擊 ${dmg}` };
+      return { ...base, dmg, totalDmg: dmg, inRage, label: `攻擊 ${dmg}` };
     }
     if (base.type === "multiAttack") {
       const dmg = base.dmg + combat.enemyStr;
-      return { ...base, dmg, totalDmg: dmg * base.hits, label: `連擊 ${dmg}×${base.hits}` };
+      return { ...base, dmg, totalDmg: dmg * base.hits, inRage, label: `連擊 ${dmg}×${base.hits}` };
     }
     if (base.type === "debuffAttack") {
       const dmg = base.dmg + combat.enemyStr;
-      return { ...base, dmg, totalDmg: dmg, label: `攻擊 ${dmg} ＋ ${ML.DEBUFF_INFO[base.debuff].name} ${base.stacks}` };
+      return { ...base, dmg, totalDmg: dmg, inRage, label: `攻擊 ${dmg} ＋ ${ML.DEBUFF_INFO[base.debuff].name} ${base.stacks}` };
     }
-    return { ...base, totalDmg: 0 };
+    return { ...base, totalDmg: 0, inRage };
   }
 
   function previewIncoming(combat) {
     const intent = getEnemyIntent(combat);
     const allyBlock = combat.ally ? combat.ally.block : 0;
-    const allyDmg = combat.ally ? combat.ally.dmg + (combat.powers.long * 4) : 0;
-    const allyKills = combat.ally && allyDmg >= combat.enemyHp;
+    const allyDmg = combat.ally ? combat.ally.dmg + (combat.powers.long * 5) : 0;
+    const allyKills = combat.ally && allyDmg >= combat.enemyHp + (combat.enemyBlock || 0);
     const effectiveBlock = combat.block + allyBlock;
     const rawDmg = allyKills ? 0 : intent.totalDmg;
     const netDmg = Math.max(0, rawDmg - effectiveBlock);
@@ -380,7 +474,9 @@
     if (!def) return { ok: false, reason: "無效卡牌" };
     if (c.energy < def.cost) return { ok: false, reason: "能量不足" };
 
+    const up = inst.upgraded ? 3 : 0;
     const beforeEnemyHp = c.enemyHp;
+    const beforeEnemyBlock = c.enemyBlock;
     const beforeBlock = c.block;
     const beforeHp = run.hp;
 
@@ -390,153 +486,191 @@
     if (c.combo >= 2) run.stats.comboPlays += 1;
     const intent = getEnemyIntent(c);
     const hasDebuff = c.debuffs.ruminate > 0 || c.debuffs.distract > 0 || c.debuffs.critic > 0;
-    let summary = `${def.name}`;
+    let summary = getCardDisplayName(inst);
 
     switch (def.id) {
-      case "base_push": {
-        const d = dealProgress(run, 6);
-        summary += `：攻擊 ${d}`;
+      case "base_push":
+        summary += `：${fmtDmg(dealProgress(run, 6 + up))}`;
+        break;
+      case "base_buf":
+        c.block += 6 + up;
+        summary += `：護盾 +${6 + up}`;
+        break;
+      case "junk_noise":
+        summary += "：已排除干擾雜念";
+        break;
+
+      // 坦克
+      case "t_bastion":
+        c.block += 16 + up;
+        summary += `：護盾 +${16 + up}，${fmtDmg(dealProgress(run, 6))}`;
+        break;
+      case "t_guard":
+        c.block += 6 + up;
+        summary += `：護盾 +${6 + up}，支援隊友`;
+        break;
+      case "t_counter": {
+        const bonus = c.block > 0 ? Math.min(8, Math.floor(c.block / 2)) : 0;
+        c.block += 5 + up;
+        summary += `：護盾 +${5 + up}，${fmtDmg(dealProgress(run, 5 + bonus, { pierce: true }))}`;
         break;
       }
-      case "base_buf":
-        c.block += 6;
-        summary += "：護盾 +6";
+      case "r_boundary": {
+        c.block += 8 + up;
+        if (intent.type === "debuffAttack" || intent.type === "debuff") {
+          summary += `：護盾 +${8 + up}，${fmtDmg(dealProgress(run, 9, { pierce: true }))}`;
+        } else {
+          summary += `：護盾 +${8 + up}`;
+        }
         break;
+      }
+
+      // 輔助
+      case "s_teamheal": {
+        const cl = cleanseDebuffs(run, inst.upgraded ? 2 : 1);
+        run.hp = Math.min(run.maxHp, run.hp + 6 + (inst.upgraded ? 3 : 0));
+        summary += `：HP +${6 + (inst.upgraded ? 3 : 0)}，淨化 ${cl} 層`;
+        break;
+      }
       case "p_breathe": {
         const had = c.debuffs.distract;
         c.debuffs.distract = 0;
         if (had > 0) run.stats.cleansed += had;
-        drawCards(run, 1);
-        summary += had > 0 ? `：清除分心，抽 1` : "：抽 1";
+        drawCards(run, inst.upgraded ? 2 : 1);
+        summary += had > 0 ? `：清分心，抽 ${inst.upgraded ? 2 : 1}` : `：抽 ${inst.upgraded ? 2 : 1}`;
         break;
       }
       case "p_notice":
-        drawCards(run, 2);
+        drawCards(run, inst.upgraded ? 3 : 2);
         if (hasDebuff) c.block += 4;
-        summary += hasDebuff ? "：抽 2，護盾 +4" : "：抽 2";
+        summary += hasDebuff ? `：抽 ${inst.upgraded ? 3 : 2}，護盾 +4` : `：抽 ${inst.upgraded ? 3 : 2}`;
         break;
       case "p_attr": {
         const cl = cleanseDebuffs(run, 2);
-        c.block += 6;
-        summary += cl > 0 ? `：淨化 ${cl} 層，護盾 +6` : "：護盾 +6";
+        c.block += 6 + up;
+        summary += cl > 0 ? `：淨化 ${cl}，護盾 +${6 + up}` : `：護盾 +${6 + up}`;
         break;
       }
       case "p_savor":
-        c.block += 8;
-        run.hp = Math.min(run.maxHp, run.hp + 4);
-        drawCards(run, 1);
-        summary += "：護盾 +8，HP +4，抽 1";
+        c.block += 8 + up;
+        run.hp = Math.min(run.maxHp, run.hp + 5);
+        summary += `：護盾 +${8 + up}，HP +5`;
         break;
-      case "e_minstep": {
-        const d = dealProgress(run, 5);
-        c.combo += 1;
-        summary += `：攻擊 ${d}，連段 +1`;
+      case "r_ask":
+        c.ally = { name: "組員", turns: inst.upgraded ? 3 : 2, dmg: 4 + (inst.upgraded ? 2 : 0), block: 0, cleanseCritic: true };
+        summary += `：召喚組員（${c.ally.turns} 回合）`;
+        break;
+      case "r_acr": {
+        c.block += 5 + up;
+        if (c.ally) {
+          c.ally.turns += 1;
+          const ad = triggerAlly(run, 2);
+          summary += `：護盾 +${5 + up}，夥伴 ×2（${ad}）`;
+        } else {
+          summary += `：護盾 +${5 + up}`;
+        }
         break;
       }
-      case "e_channel": {
-        const d = dealProgress(run, 5 + c.combo * 2);
+      case "r_mentor":
+        drawCards(run, inst.upgraded ? 2 : 1);
+        c.ally = { name: "前輩", turns: 2, dmg: 3 + (inst.upgraded ? 2 : 0), block: 4 + (inst.upgraded ? 2 : 0), cleanseCritic: false };
+        summary += `：抽 ${inst.upgraded ? 2 : 1}，召喚前輩`;
+        break;
+
+      // 先鋒
+      case "v_jab":
+        c.combo += 1;
+        summary += `：${fmtDmg(dealProgress(run, 4 + up))}，連段 +1`;
+        break;
+      case "v_pierce": {
+        const d = dealProgress(run, 12 + up + c.combo * 3, { pierce: true });
         if (c.combo >= 2) drawCards(run, 1);
-        summary += `：攻擊 ${d}${c.combo >= 2 ? "，抽 1" : ""}`;
+        summary += `：${fmtDmg(d)}${c.combo >= 2 ? "，抽 1" : ""}`;
+        break;
+      }
+      case "e_minstep":
+        c.combo += 1;
+        summary += `：${fmtDmg(dealProgress(run, 6 + up))}，連段 +1`;
+        break;
+      case "e_channel": {
+        const d = dealProgress(run, 6 + up + c.combo * 2);
+        if (c.combo >= 2) drawCards(run, 1);
+        summary += `：${fmtDmg(d)}${c.combo >= 2 ? "，抽 1" : ""}`;
         break;
       }
       case "e_protect":
-        c.block += 6;
+        c.block += 6 + up;
         c.combo += 1;
         if (c.debuffs.distract > 0) {
           c.debuffs.distract -= 1;
           run.stats.cleansed += 1;
         }
-        summary += "：護盾 +6，連段 +1";
+        summary += `：護盾 +${6 + up}，連段 +1`;
         break;
       case "e_chain":
         if (c.combo >= 1) {
-          c.energy += 1;
+          c.energy += inst.upgraded ? 2 : 1;
           c.combo += 1;
-          summary += "：能量 +1，連段 +1";
+          summary += `：能量 +${inst.upgraded ? 2 : 1}，連段 +1`;
         } else {
           summary += "：連段未達 1，無額外效果";
         }
         break;
-      case "r_ask":
-        c.ally = { name: "組員", turns: 2, dmg: 4, block: 0, cleanseCritic: true };
-        summary += "：召喚組員（2 回合）";
-        break;
-      case "r_acr": {
-        c.block += 5;
-        if (c.ally) {
-          c.ally.turns += 1;
-          const ad = triggerAlly(run, 2);
-          summary += `：護盾 +5，夥伴觸發 ×2（攻擊 +${ad}）`;
-        } else {
-          summary += "：護盾 +5";
-        }
-        break;
-      }
-      case "r_boundary": {
-        c.block += 8;
-        if (intent.type === "debuffAttack" || intent.type === "debuff") {
-          const d = dealProgress(run, 5);
-          summary += `：護盾 +8，反擊 ${d}`;
-        } else {
-          summary += "：護盾 +8";
-        }
-        break;
-      }
-      case "r_mentor":
-        drawCards(run, 1);
-        c.ally = { name: "前輩", turns: 2, dmg: 3, block: 4, cleanseCritic: false };
-        summary += "：抽 1，召喚前輩（2 回合）";
+
+      // 策士
+      case "c_blueprint":
+        c.powers.blueprint = (c.powers.blueprint || 0) + 1;
+        if (inst.upgraded) c.block += 5;
+        run.stats.powersPlayed += 1;
+        summary += "：全局藍圖啟動（每回合攻6、盾6、抽1）";
         break;
       case "m_anchor":
         c.powers.anchor += 1;
+        if (inst.upgraded) c.block += 5;
         run.stats.powersPlayed += 1;
-        summary += "：常駐啟動（每回合護盾+4、連段+1）";
+        summary += "：常駐（每回合護盾+4、連段+1）";
         break;
       case "m_long":
         c.powers.long += 1;
+        if (inst.upgraded) c.block += 5;
         run.stats.powersPlayed += 1;
-        summary += "：常駐啟動（淨化/夥伴額外攻擊+4）";
+        summary += "：常駐（淨化/夥伴穿透+5）";
         break;
       case "m_focus":
         c.powers.focus += 1;
-        c.block += 4;
+        c.block += 4 + up;
         run.stats.powersPlayed += 1;
-        summary += "：護盾 +4，常駐抽牌+1、能量+1";
+        summary += `：護盾 +${4 + up}，每回合抽+1、能量+1`;
         break;
-      case "a_draft": {
-        const d = dealProgress(run, 6);
-        summary += `：攻擊 ${d}`;
+      case "a_draft":
+        summary += `：${fmtDmg(dealProgress(run, 6 + up))}`;
         break;
-      }
-      case "a_draft_plus": {
-        const d = dealProgress(run, 11);
+      case "a_draft_plus":
         c.combo += 1;
         drawCards(run, 1);
-        summary += `：攻擊 ${d}，連段 +1，抽 1`;
+        summary += `：${fmtDmg(dealProgress(run, 11))}，連段 +1，抽 1`;
         break;
-      }
       case "a_habit":
-        c.block += 6;
-        summary += "：護盾 +6";
+        c.block += 6 + up;
+        summary += `：護盾 +${6 + up}`;
         break;
       case "a_habit_plus": {
         c.block += 10;
         const cl = cleanseDebuffs(run, 1);
-        const d = dealProgress(run, 3);
-        summary += `：護盾 +10，淨化 ${cl}，攻擊 ${d}`;
+        summary += `：護盾 +10，淨化 ${cl}，${fmtDmg(dealProgress(run, 3))}`;
         break;
       }
-      case "a_break": {
+      case "a_break":
         drawCards(run, 1);
-        const d = dealProgress(run, 3);
-        summary += `：抽 1，攻擊 ${d}`;
+        summary += `：抽 1，${fmtDmg(dealProgress(run, 3 + up))}`;
         break;
-      }
       case "a_break_plus":
         drawCards(run, 2);
         c.energy += 1;
         summary += "：抽 2，能量 +1";
         break;
+
+      // 稀有
       case "epic_flow":
         c.energy += 2;
         drawCards(run, 3);
@@ -546,18 +680,17 @@
       case "epic_unity": {
         c.block += 12;
         const cl = cleanseDebuffs(run, 2);
-        summary += `：護盾 +12，淨化 ${cl} 層`;
+        summary += `：護盾 +12，淨化 ${cl}`;
         break;
       }
       case "epic_clarity":
         c.powers.clarity = (c.powers.clarity || 0) + 1;
         run.stats.powersPlayed += 1;
-        summary += "：常駐啟動（每回合攻擊4、護盾+4、抽1）";
+        summary += "：常駐（每回合攻4、盾4、抽1）";
         break;
     }
 
-    // 每次打出非基礎牌都會增加連段（E 類效果明顯）
-    if (def.pillar !== "B" && def.id !== "e_minstep" && def.id !== "e_protect" && def.id !== "e_chain" && def.id !== "a_draft_plus") {
+    if (!def.junk && def.pillar !== "B" && !["e_minstep", "e_protect", "e_chain", "v_jab", "a_draft_plus"].includes(def.id)) {
       c.combo += 1;
     }
 
@@ -571,6 +704,7 @@
     pushLog(run, summary);
 
     const enemyHpDelta = beforeEnemyHp - c.enemyHp;
+    const enemyBlockDelta = beforeEnemyBlock - c.enemyBlock;
     const blockDelta = c.block - beforeBlock;
     const hpDelta = run.hp - beforeHp;
 
@@ -579,7 +713,21 @@
       combatWon = true;
       finishCombatVictory(run);
     }
-    return { ok: true, summary, evolved, combatWon, enemyHpDelta, blockDelta, hpDelta };
+    return { ok: true, summary, evolved, combatWon, enemyHpDelta, enemyBlockDelta, blockDelta, hpDelta };
+  }
+
+  // Generate 3 candidate reward cards weighted toward own role + unfilled co-op roles!
+  function generateRewardChoices(run, unfilledRoles = []) {
+    const rng = getRunRng(run);
+    const diff = ML.DIFFICULTIES?.[run.difficulty] || { epicChance: 0.1 };
+    const ownPool = ML.STARTER_DECKS?.[run.role]?.pool || ML.REWARD_POOL;
+    const extraPools = (unfilledRoles || []).flatMap(r => ML.STARTER_DECKS?.[r]?.pool || []);
+    const merged = Array.from(new Set([...ownPool, ...extraPools]));
+    const picks = shuffle(merged.length >= 3 ? merged : ML.REWARD_POOL, rng).slice(0, 3);
+    if (Array.isArray(ML.EPIC_POOL) && ML.EPIC_POOL.length && rng() < (diff.epicChance || 0)) {
+      picks[0] = ML.EPIC_POOL[Math.floor(rng() * ML.EPIC_POOL.length)];
+    }
+    return picks;
   }
 
   function finishCombatVictory(run, opts = {}) {
@@ -591,7 +739,7 @@
       return [];
     }
     const isBoss = ML.ENEMIES[run.combat.enemyId]?.isBoss;
-    const diff = ML.DIFFICULTIES?.[run.difficulty] || { epicChance: 0.08, postHeal: 0 };
+    const diff = ML.DIFFICULTIES?.[run.difficulty] || { epicChance: 0.1, postHeal: 0 };
     run.stats.wins += 1;
     const evolved = checkEvolutions(run);
     if (diff.postHeal > 0) {
@@ -604,15 +752,10 @@
       run.rewardChoices = [];
       run.pendingPostEvent = false;
     } else {
-      const rng = getRunRng(run);
-      const picks = shuffle(ML.REWARD_POOL, rng).slice(0, 3);
-      if (Array.isArray(ML.EPIC_POOL) && ML.EPIC_POOL.length && rng() < (diff.epicChance || 0)) {
-        const epicCard = ML.EPIC_POOL[Math.floor(rng() * ML.EPIC_POOL.length)];
-        picks[0] = epicCard;
-      }
-      run.rewardChoices = picks;
+      run.rewardChoices = generateRewardChoices(run, opts.unfilledRoles || []);
       run.pendingPostEvent = opts.withPostEvent !== false;
-      run.screen = "reward";
+      // Go to post-combat PREP 3-choose-1: 抽牌 / 強化 / 休息
+      run.screen = "prep";
     }
     return evolved;
   }
@@ -630,11 +773,12 @@
     const c = run.combat;
     if (!c || run.screen !== "combat") return { ok: false };
     const beforeHp = run.hp;
+    const eDef = ML.ENEMIES[c.enemyId];
 
     // 1. 夥伴回合結束協戰
     if (c.ally) {
       const ad = triggerAlly(run, 1);
-      pushLog(run, `${c.ally.name}協戰（攻擊 ${ad}）`);
+      pushLog(run, `${c.ally.name}協戰（造成 ${ad}）`);
       c.ally.turns -= 1;
       if (c.ally.turns <= 0) c.ally = null;
       if (c.enemyHp <= 0) {
@@ -672,17 +816,21 @@
       return { ok: true, defeated: true, hpLost: beforeHp };
     }
 
-    // 3. 進入玩家下一回合
+    // 3. 進入玩家下一回合（敵方刷新護盾，Boss 半血狂暴盾歸零）
     c.turn += 1;
+    c.enemyBlock = getEnemyStartBlock(eDef, c.enemyHp, c.enemyMaxHp);
     c.discardPile.push(...c.hand);
     c.hand = [];
     const clarity = c.powers.clarity || 0;
-    c.block = c.powers.anchor * 4 + clarity * 4;
+    const bp = c.powers.blueprint || 0;
+    c.block = c.powers.anchor * 4 + clarity * 4 + bp * 6;
     c.combo = c.powers.anchor;
     c.energy = c.maxEnergy + c.powers.focus;
-    if (clarity > 0) {
-      const cd = dealProgress(run, clarity * 4);
-      pushLog(run, `頓悟時刻：自動攻擊 ${cd}、護盾 +${clarity * 4}`);
+
+    if (clarity > 0 || bp > 0) {
+      const autoDmg = clarity * 4 + bp * 6;
+      const res = dealProgress(run, autoDmg);
+      pushLog(run, `常駐效果：自動${fmtDmg(res)}、護盾 +${clarity * 4 + bp * 6}`);
       if (c.enemyHp <= 0) {
         finishCombatVictory(run);
         return { ok: true, won: true, hpLost: Math.max(0, beforeHp - run.hp) };
@@ -701,9 +849,9 @@
       }
     }
 
-    let drawCount = 5 + c.powers.focus + clarity;
+    let drawCount = getBaseDraw() + c.powers.focus + clarity + bp;
     if (c.debuffs.distract > 0) {
-      drawCount = Math.max(3, drawCount - 1);
+      drawCount = Math.max(2, drawCount - 1);
       c.debuffs.distract -= 1;
     }
     drawCards(run, drawCount);
@@ -718,13 +866,15 @@
     run.visited.push(node.id);
     if (node.type === "combat" || node.type === "boss") {
       startCombat(run, node.enemyId);
-    } else if (node.type === "event") {
-      run.currentEvent = node.eventId;
-      run.screen = "event";
-    } else if (node.type === "rest") {
-      run.screen = "rest";
     }
     return true;
+  }
+
+  function enterPostEvent(run) {
+    const picked = ML.EVENTS[Math.floor(nextRand(run) * ML.EVENTS.length)];
+    run.currentEvent = picked.id;
+    run.pendingPostEvent = false;
+    run.screen = "post_event";
   }
 
   function applyEventEffect(run, ef, notes) {
@@ -738,31 +888,59 @@
     }
     if (ef.addEpic && Array.isArray(ML.EPIC_POOL) && ML.EPIC_POOL.length) {
       const pick = ML.EPIC_POOL[Math.floor(nextRand(run) * ML.EPIC_POOL.length)];
-      addCardToDeck(run, pick);
-      notes.push(`大成功！獲得稀有牌「${ML.CARDS[pick].name}」`);
+      if (run.deck.length < getDeckLimit()) {
+        addCardToDeck(run, pick);
+        notes.push(`大成功！獲稀有牌「${ML.CARDS[pick].name}」`);
+      } else {
+        // Deck full: replace oldest starter card so players never lose an epic roll!
+        const rIdx = run.deck.findIndex(c => ML.CARDS[c.id]?.junk || c.id === "base_push" || c.id === "base_buf");
+        const repUid = rIdx !== -1 ? run.deck[rIdx].uid : run.deck[0].uid;
+        addCardToDeck(run, pick, repUid);
+        notes.push(`大成功！以「${ML.CARDS[pick].name}」替換舊牌`);
+      }
+    }
+    if (ef.upgradeRandomRole) {
+      let count = 0;
+      for (let i = 0; i < ef.upgradeRandomRole; i++) {
+        const candidates = run.deck.filter(c => canUpgradeCard(run, c));
+        if (!candidates.length) break;
+        const pick = candidates[Math.floor(nextRand(run) * candidates.length)];
+        pick.upgraded = true;
+        count += 1;
+        notes.push(`強化「${getCardDisplayName(pick)}」`);
+      }
+      if (count === 0) notes.push("本職卡已全數強化");
+    }
+    if (ef.addRoleCard) {
+      const pool = ML.STARTER_DECKS?.[run.role]?.pool || ML.REWARD_POOL;
+      const pick = pool[Math.floor(nextRand(run) * pool.length)];
+      if (run.deck.length < getDeckLimit()) {
+        addCardToDeck(run, pick);
+        notes.push(`獲本職牌「${ML.CARDS[pick].name}」`);
+      } else {
+        notes.push("牌庫已滿，改為獲得 HP +4");
+        run.hp = Math.min(run.maxHp, run.hp + 4);
+      }
     }
     if (ef.debuff) {
       run.pendingDebuffs = run.pendingDebuffs || { ruminate: 0, distract: 0, critic: 0 };
       for (const [k, v] of Object.entries(ef.debuff)) {
         run.pendingDebuffs[k] = (run.pendingDebuffs[k] || 0) + v;
-        const dname = ML.DEBUFF_INFO[k]?.name || k;
-        notes.push(`下戰帶 ${dname} ${v}`);
+        notes.push(`下戰帶 ${ML.DEBUFF_INFO[k]?.name || k} ${v}`);
       }
     }
     if (ef.addCard) {
-      addCardToDeck(run, ef.addCard);
-      notes.push(`獲得「${ML.CARDS[ef.addCard].name}」`);
-    }
-    if (ef.addRandomPillar) {
-      const pool = ML.REWARD_POOL.filter(id => ML.CARDS[id].pillar === ef.addRandomPillar);
-      if (pool.length) {
-        const pick = pool[Math.floor(nextRand(run) * pool.length)];
-        addCardToDeck(run, pick);
-        notes.push(`獲得「${ML.CARDS[pick].name}」`);
+      if (ef.addCard === "junk_noise" || run.deck.length < getDeckLimit()) {
+        run.deck.push({ uid: `c${run.nextUid++}`, id: ef.addCard, upgraded: false });
+        notes.push(`加入「${ML.CARDS[ef.addCard].name}」`);
+      } else {
+        notes.push(`牌庫已滿，未加入「${ML.CARDS[ef.addCard].name}」`);
       }
     }
     if (ef.trimStarter) {
-      const idx = run.deck.findIndex(c => c.id === "base_push" || c.id === "base_buf");
+      // Prioritize removing junk_noise first!
+      let idx = run.deck.findIndex(c => ML.CARDS[c.id]?.junk);
+      if (idx === -1) idx = run.deck.findIndex(c => c.id === "base_push" || c.id === "base_buf");
       if (idx !== -1) {
         const removed = run.deck.splice(idx, 1)[0];
         notes.push(`移除「${ML.CARDS[removed.id].name}」`);
@@ -771,6 +949,11 @@
   }
 
   function resolveEventOption(run, optIdx, opts = {}) {
+    if (optIdx === "skip") {
+      run.currentEvent = null;
+      if (!opts.stayOnScreen) run.screen = "map";
+      return "已跳過事件（零風險）";
+    }
     const ev = ML.EVENTS.find(e => e.id === run.currentEvent);
     const opt = ev?.options[optIdx];
     if (!opt) return "";
@@ -779,56 +962,30 @@
     if (ef.risk) {
       const win = nextRand(run) < (ef.risk.chance || 0.5);
       applyEventEffect(run, win ? (ef.risk.good || {}) : (ef.risk.bad || {}), notes);
-      if (!win && notes.length === 0) notes.push("運氣不佳，未獲得獎勵");
     } else {
       applyEventEffect(run, ef, notes);
     }
     run.currentEvent = null;
-    if (opts.advanceFloor !== false) {
-      run.floor += 1;
-    }
-    if (!opts.stayOnScreen) {
-      run.screen = "map";
-    }
+    if (!opts.stayOnScreen) run.screen = "map";
     return notes.join("、");
   }
 
-  function resolveRest(run, choice, opts = {}) {
-    if (choice === "heal") {
-      const amt = 14;
-      run.hp = Math.min(run.maxHp, run.hp + amt);
-    } else if (choice === "trim") {
-      const idx = run.deck.findIndex(c => c.id === "base_push" || c.id === "base_buf");
-      if (idx !== -1) run.deck.splice(idx, 1);
-    }
-    if (opts.advanceFloor !== false) {
-      run.floor += 1;
-    }
-    if (!opts.stayOnScreen) {
-      run.screen = "map";
-    }
+  function upgradeCard(run, cardUid) {
+    const inst = run.deck.find(c => c.uid === cardUid);
+    if (!inst || !canUpgradeCard(run, inst)) return { ok: false, reason: "僅限強化尚未升級的本職卡牌" };
+    inst.upgraded = true;
+    return { ok: true, name: getCardDisplayName(inst) };
   }
 
-  function pickReward(run, cardId) {
-    if (cardId && run.rewardChoices.includes(cardId)) {
-      addCardToDeck(run, cardId);
-    }
-    run.rewardChoices = [];
-    // Post-combat always presents an event/rest choice!
-    if (run.pendingPostEvent) {
-      run.pendingPostEvent = false;
-      const riskEvents = ML.EVENTS.filter(e => e.id === "ev_gamble" || e.id === "ev_overtime");
-      const allEvents = riskEvents.length && nextRand(run) < 0.65 ? riskEvents : ML.EVENTS;
-      const picked = allEvents[Math.floor(nextRand(run) * allEvents.length)];
-      run.currentEvent = picked.id;
-      run.screen = "post_event";
-    } else {
-      run.screen = "map";
-    }
+  function restHeal(run) {
+    const low = run.hp / run.maxHp < 0.65;
+    const amt = low ? 14 : 12;
+    run.hp = Math.min(run.maxHp, run.hp + amt);
+    return amt;
   }
 
   function getDeckPillarCounts(run) {
-    const out = { P: 0, E: 0, R: 0, M: 0, A: 0, B: 0 };
+    const out = { P: 0, E: 0, R: 0, M: 0, A: 0, B: 0, J: 0 };
     for (const c of run.deck) {
       const p = ML.CARDS[c.id]?.pillar || "B";
       out[p] = (out[p] || 0) + 1;
@@ -839,19 +996,29 @@
   ML.Engine = {
     createRun,
     createTutorialRun,
+    normalizeRun,
     startCombat,
     finishCombatVictory,
+    generateRewardChoices,
     applySupportBuff,
+    addCardToDeck,
+    canUpgradeCard,
+    upgradeCard,
+    getCardDisplayName,
+    restHeal,
     playCard,
     endTurn,
     enterNode,
+    enterPostEvent,
     resolveEventOption,
-    resolveRest,
-    pickReward,
     getEnemyIntent,
+    getEnemyStartBlock,
     previewIncoming,
     getCardDef,
     getDeckPillarCounts,
+    getDeckLimit,
+    getHandLimit,
+    getBaseDraw,
     randomSeedString
   };
 })();

@@ -13,6 +13,7 @@
   const ROOM_KEY = "mind_labyrinth_coop_room";
   const FB_VER = "10.14.1";
   const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const ROLE_ORDER = ["tank", "support", "vanguard", "tactician"];
 
   let db = null;
   let sdkPromise = null;
@@ -256,13 +257,55 @@
     );
   }
 
-  async function registerPresence(code, nick, hp, maxHp) {
+  function isValidRole(r) {
+    return ROLE_ORDER.includes(r);
+  }
+
+  function getTakenRoles(roomOverride) {
+    const r = roomOverride || lastRoom;
+    const out = {};
+    if (!r?.players) return out;
     const myId = getPlayerId();
+    for (const [pid, p] of Object.entries(r.players)) {
+      if (pid === myId || p?.online === false) continue;
+      if (p?.role && isValidRole(p.role)) {
+        out[p.role] = { id: pid, name: p.name || "隊友" };
+      }
+    }
+    return out;
+  }
+
+  function getUnfilledRoles(roomOverride) {
+    const r = roomOverride || lastRoom;
+    if (!r?.players) return [];
+    const filled = new Set();
+    for (const p of Object.values(r.players)) {
+      if (p?.online !== false && p?.role && isValidRole(p.role)) {
+        filled.add(p.role);
+      }
+    }
+    return ROLE_ORDER.filter(role => !filled.has(role));
+  }
+
+  function pickFirstFreeRole(preferred, existingPlayers, myId) {
+    const taken = new Set();
+    for (const [pid, p] of Object.entries(existingPlayers || {})) {
+      if (pid === myId || p?.online === false) continue;
+      if (p?.role && isValidRole(p.role)) taken.add(p.role);
+    }
+    if (isValidRole(preferred) && !taken.has(preferred)) return preferred;
+    return ROLE_ORDER.find(r => !taken.has(r)) || "tank";
+  }
+
+  async function registerPresence(code, nick, hp, maxHp, roleId) {
+    const myId = getPlayerId();
+    const role = isValidRole(roleId) ? roleId : "tank";
     const pRef = db.ref(`rooms/${code}/players/${myId}`);
     await pRef.update({
       name: nick,
-      hp: hp ?? 40,
-      maxHp: maxHp ?? 40,
+      role,
+      hp: hp ?? (ML.STARTER_DECKS?.[role]?.maxHp || 40),
+      maxHp: maxHp ?? (ML.STARTER_DECKS?.[role]?.maxHp || 40),
       block: 0,
       combo: 0,
       ready: false,
@@ -275,10 +318,32 @@
     } catch {}
   }
 
-  async function createRoom(nickname, seed) {
+  async function setRole(roleId) {
+    if (!isActive() || !isValidRole(roleId)) return { ok: false, reason: "無效職業" };
+    const taken = getTakenRoles();
+    if (taken[roleId]) {
+      return { ok: false, reason: `「${ML.STARTER_DECKS?.[roleId]?.shortName || roleId}」已由 ${taken[roleId].name} 選擇` };
+    }
+    const myId = getPlayerId();
+    const roleMaxHp = ML.STARTER_DECKS?.[roleId]?.maxHp || 40;
+    const payload = {
+      role: roleId,
+      lastSeen: serverNow()
+    };
+    if (lastRoom?.status === "lobby") {
+      payload.hp = roleMaxHp;
+      payload.maxHp = roleMaxHp;
+    }
+    await db.ref(`rooms/${activeCode}/players/${myId}`).update(payload);
+    return { ok: true, role: roleId };
+  }
+
+  async function createRoom(nickname, seed, roleId = "tank") {
     await ensureFirebase();
     const nick = saveNick(nickname);
     const myId = getPlayerId();
+    const role = isValidRole(roleId) ? roleId : "tank";
+    const roleHp = ML.STARTER_DECKS?.[role]?.maxHp || 40;
     const code = generateRoomCode();
     seenSupports = new Set();
     seenLogs = new Set();
@@ -295,16 +360,16 @@
       turn: 0
     };
     await db.ref(`rooms/${code}`).set(initial);
-    await registerPresence(code, nick, 40, 40);
-    await pushLog(`${nick} 開啟了協力房間 ${code}`, code);
+    await registerPresence(code, nick, roleHp, roleHp, role);
+    await pushLog(`${nick}（${ML.STARTER_DECKS?.[role]?.shortName || role}）開啟了協力房間 ${code}`, code);
 
     activeCode = code;
     setSavedRoom(code);
     subscribeRoom(code);
-    return { ok: true, code, room: lastRoom };
+    return { ok: true, code, role, room: lastRoom };
   }
 
-  async function joinRoom(rawCode, nickname, playerHp = 40, playerMaxHp = 40) {
+  async function joinRoom(rawCode, nickname, playerHp = 40, playerMaxHp = 40, preferredRole = "tank") {
     const code = String(rawCode || "").trim().toUpperCase().slice(0, 4);
     if (!/^[A-Z0-9]{4}$/.test(code)) {
       return { ok: false, reason: "請輸入 4 碼英數房號" };
@@ -318,10 +383,15 @@
       return { ok: false, reason: `找不到房間 ${code}` };
     }
     const existingPlayers = room.players || {};
-    const count = Object.keys(existingPlayers).length;
-    if (!existingPlayers[myId] && count >= 4) {
+    const onlineCount = Object.values(existingPlayers).filter(p => p.online !== false).length;
+    if (!existingPlayers[myId] && onlineCount >= 4) {
       return { ok: false, reason: "此房間已滿（上限 4 人）" };
     }
+
+    const assignedRole = pickFirstFreeRole(preferredRole, existingPlayers, myId);
+    const roleMaxHp = ML.STARTER_DECKS?.[assignedRole]?.maxHp || playerMaxHp || 40;
+    const useHp = room.status === "lobby" ? roleMaxHp : Math.min(playerHp || roleMaxHp, roleMaxHp);
+    const useMaxHp = room.status === "lobby" ? roleMaxHp : (playerMaxHp || roleMaxHp);
 
     // Mark historical supports/logs as already seen on join
     seenSupports = new Set(Object.keys(room.supports || {}));
@@ -331,13 +401,13 @@
     lastRoundToken = 0;
     advancingFromToken = -1;
 
-    await registerPresence(code, nick, playerHp, playerMaxHp);
-    await pushLog(`${nick} 加入了隊伍`, code);
+    await registerPresence(code, nick, useHp, useMaxHp, assignedRole);
+    await pushLog(`${nick}（${ML.STARTER_DECKS?.[assignedRole]?.shortName || assignedRole}）加入了隊伍`, code);
 
     activeCode = code;
     setSavedRoom(code);
     subscribeRoom(code);
-    return { ok: true, code, room };
+    return { ok: true, code, role: assignedRole, room };
   }
 
   async function leaveRoom() {
@@ -401,16 +471,20 @@
   async function syncPlayer(snap) {
     if (!isActive()) return;
     const myId = getPlayerId();
+    const payload = {
+      hp: Math.max(0, Math.min(100, Math.round(snap.hp || 0))),
+      maxHp: Math.max(1, Math.min(100, Math.round(snap.maxHp || 40))),
+      block: Math.max(0, Math.min(200, Math.round(snap.block || 0))),
+      combo: Math.max(0, Math.min(99, Math.round(snap.combo || 0))),
+      ready: Boolean(snap.ready),
+      online: true,
+      lastSeen: serverNow()
+    };
+    if (snap.role && isValidRole(snap.role)) {
+      payload.role = snap.role;
+    }
     try {
-      await db.ref(`rooms/${activeCode}/players/${myId}`).update({
-        hp: Math.max(0, Math.min(100, Math.round(snap.hp || 0))),
-        maxHp: Math.max(1, Math.min(100, Math.round(snap.maxHp || 40))),
-        block: Math.max(0, Math.min(200, Math.round(snap.block || 0))),
-        combo: Math.max(0, Math.min(99, Math.round(snap.combo || 0))),
-        ready: Boolean(snap.ready),
-        online: true,
-        lastSeen: serverNow()
-      });
+      await db.ref(`rooms/${activeCode}/players/${myId}`).update(payload);
     } catch {}
   }
 
@@ -420,6 +494,20 @@
     const hpRef = db.ref(`rooms/${activeCode}/combat/enemyHp`);
     try {
       const res = await hpRef.transaction((cur) => {
+        if (typeof cur !== "number") return cur;
+        return Math.max(0, cur - Math.round(amount));
+      });
+      return res.snapshot ? res.snapshot.val() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function dealEnemyBlockDamage(amount) {
+    if (!isActive() || amount <= 0) return null;
+    const blkRef = db.ref(`rooms/${activeCode}/combat/enemyBlock`);
+    try {
+      const res = await blkRef.transaction((cur) => {
         if (typeof cur !== "number") return cur;
         return Math.max(0, cur - Math.round(amount));
       });
@@ -488,6 +576,9 @@
     const activeCount = Math.max(1, Object.values(players).filter(p => p.online !== false).length);
     const diff = ML.DIFFICULTIES?.[difficulty] || ML.DIFFICULTIES?.normal || { id: "normal", name: "輕鬆", hpMult: 1, strBonus: 0 };
     const maxHp = scaleEnemyHp(enemyDef.maxHp, activeCount, diff.id);
+    const startBlock = ML.Engine?.getEnemyStartBlock
+      ? ML.Engine.getEnemyStartBlock(enemyDef, maxHp, maxHp)
+      : (enemyDef.startBlock || 0);
     const combatId = Date.now();
     // Do NOT pre-set lastCombatId or lastRoundToken — let Firebase echo trigger BOTH Host & Guests identically!
     const updates = {
@@ -501,6 +592,7 @@
         enemyName: enemyDef.name,
         enemyHp: maxHp,
         enemyMaxHp: maxHp,
+        enemyBlock: startBlock,
         enemyStr: diff.strBonus || 0,
         intentIdx: 0,
         roundToken: 1
@@ -510,7 +602,7 @@
       updates[`players/${pid}/ready`] = false;
     }
     await db.ref(`rooms/${activeCode}`).update(updates);
-    await pushLog(`隊伍（${activeCount} 人・${diff.name}）遭遇「${enemyDef.name}」HP ${maxHp}`);
+    await pushLog(`隊伍（${activeCount} 人・${diff.name}）遭遇「${enemyDef.name}」HP ${maxHp}${startBlock > 0 ? `（敵盾 ${startBlock}）` : ""}`);
   }
 
   async function hostSetDifficulty(difficulty) {
@@ -519,7 +611,7 @@
     await db.ref(`rooms/${activeCode}`).update({ difficulty });
   }
 
-  async function hostAdvanceRound(enemyIntentIdx, nextTurn) {
+  async function hostAdvanceRound(enemyIntentIdx, nextTurn, nextEnemyBlock) {
     if (!isActive() || !isHost() || !lastRoom?.combat) return;
     const curToken = lastRoom.combat.roundToken || 1;
     if (advancingFromToken === curToken) return; // guard against duplicate writes
@@ -532,6 +624,9 @@
       "combat/intentIdx": enemyIntentIdx,
       "combat/roundToken": nextToken
     };
+    if (typeof nextEnemyBlock === "number") {
+      updates["combat/enemyBlock"] = Math.max(0, Math.min(200, Math.round(nextEnemyBlock)));
+    }
     for (const pid of Object.keys(players)) {
       updates[`players/${pid}/ready`] = false;
     }
@@ -574,8 +669,12 @@
     getActiveCode,
     getTeammates,
     getLowestHpTeammate,
+    getTakenRoles,
+    getUnfilledRoles,
+    setRole,
     syncPlayer,
     dealEnemyDamage,
+    dealEnemyBlockDamage,
     bumpEnemyStr,
     recordLastPlay,
     sendSupport,

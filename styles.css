@@ -1113,45 +1113,79 @@ textarea { width: 100%; padding: 8px 10px; border: 2px solid var(--sb-border); b
   text-align: center;
 }
 
-/* 可跳過教學列（底部停靠，不擋出牌） */
+/* 可跳過教學列（大字清晰、底部停靠不擋出牌） */
 .tutorial-bar {
   position: fixed;
   bottom: max(12px, env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 55;
-  width: min(680px, calc(100vw - 24px));
-  padding: 12px 14px;
+  width: min(760px, calc(100vw - 20px));
+  padding: 15px 18px;
   background: var(--sb-cmd-bg);
   color: #fdf6e9;
-  border: 2.5px solid var(--sb-gold);
+  border: 3px solid var(--sb-gold);
   border-radius: var(--r-lg);
-  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35);
+  box-shadow: 0 7px 0 rgba(0, 0, 0, 0.42);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
 }
-.tut-copy { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 200px; }
-.tut-copy strong { color: var(--sb-gold); font-size: 14px; }
-.tut-copy span { font-size: 12.5px; line-height: 1.45; color: #f1e9dc; }
+.tut-copy { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 220px; }
+.tut-copy strong { color: var(--sb-gold); font-size: 18px; font-weight: 900; line-height: 1.25; }
+.tut-copy span { font-size: 15.5px; line-height: 1.5; color: #fff8ea; font-weight: 600; }
 .tut-actions { display: flex; gap: 8px; flex-shrink: 0; }
 .tut-btn {
-  min-height: 38px;
-  padding: 0 12px;
-  border: 2px solid rgba(255, 243, 214, 0.35);
+  min-height: 44px;
+  padding: 0 15px;
+  border: 2px solid rgba(255, 243, 214, 0.42);
   border-radius: var(--r-md);
   background: #3a3029;
   color: #fdf6e9;
-  font-size: 12.5px;
+  font-size: 14.5px;
   font-weight: 800;
   cursor: pointer;
 }
 .tut-btn.tut-primary { background: var(--sb-gold); color: var(--sb-gold-ink); border-color: var(--sb-gold); }
+:root[data-text="large"] .tut-copy strong { font-size: 21px; }
+:root[data-text="large"] .tut-copy span { font-size: 18px; }
+:root[data-text="large"] .tut-btn { font-size: 16.5px; min-height: 48px; }
 
+/* 四大起始流派選擇器 */
+.starter-wrap { margin-bottom: 14px; }
+.starter-label { font-size: 12.5px; font-weight: 800; color: var(--sb-ink-2); margin-bottom: 7px; }
+.starter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.starter-btn {
+  padding: 9px 10px;
+  border: 2px solid var(--sb-rule);
+  border-radius: var(--r-md);
+  background: var(--sb-surface);
+  color: var(--sb-ink);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: transform 100ms var(--snap), border-color 100ms var(--snap), background 100ms var(--snap);
+}
+.starter-btn strong { font-size: 14px; }
+.starter-tag { font-size: 11px; font-weight: 800; color: var(--sb-skl); }
+.starter-desc { font-size: 11.5px; color: var(--sb-ink-2); line-height: 1.35; }
+.starter-btn.active {
+  border-color: var(--sb-border);
+  background: var(--sb-qst-bg);
+  box-shadow: 0 3px 0 var(--sb-shadow);
+}
+:root[data-text="large"] .starter-btn strong { font-size: 17px; }
+:root[data-text="large"] .starter-tag { font-size: 13px; }
+:root[data-text="large"] .starter-desc { font-size: 14px; }
+
+body.has-tutorial .app-shell { padding-bottom: max(150px, calc(130px + env(safe-area-inset-bottom))); }
 @media (max-width: 560px) {
   .diff-picker { grid-template-columns: 1fr; }
+  .starter-grid { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -783,7 +783,8 @@
       const code = Coop.getActiveCode();
       const room = Coop.getRoom();
       const myId = Coop.getPlayerId();
-      const allPlayers = Object.entries(room?.players || {}).map(([pid, p]) => ({ id: pid, ...p, _active: Coop.isPlayerActive(p) }));
+      const isActiveFn = (p) => (typeof Coop.isPlayerActive === "function" ? Coop.isPlayerActive(p) : p?.online !== false);
+      const allPlayers = Object.entries(room?.players || {}).map(([pid, p]) => ({ id: pid, ...p, _active: isActiveFn(p) }));
       const activeCount = allPlayers.filter(p => p._active).length;
       const shareUrl = Coop.getShareUrl(code);
       const isHost = Coop.isHost();
@@ -938,19 +939,27 @@
       toast("已清除本機 Firebase 設定");
       renderCoopModal();
     });
-    document.getElementById("coopCreateBtn")?.addEventListener("click", async () => {
+    document.getElementById("coopCreateBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      if (btn.disabled) return;
+      btn.disabled = true;
+      const oldLabel = btn.textContent;
+      btn.textContent = "建立中…";
       const n = document.getElementById("coopNickInput").value;
       try {
         toast("正在建立房間…");
         const res = await Coop.createRoom(n, Engine.randomSeedString(), selectedStarter);
         if (res.ok) {
           sfx("win");
-          toast(`已建立房間 ${res.code}！`);
+          toast(`已建立房間 ${res.code}`);
           updateCoopBtn();
           renderCoopModal();
         }
-      } catch (e) {
-        toast(`建立失敗：${e?.message || e}`);
+      } catch (err) {
+        console.error("createRoom failed:", err);
+        btn.disabled = false;
+        btn.textContent = oldLabel;
+        toast(`建立失敗：${err?.message || err}`);
       }
     });
     document.getElementById("coopJoinBtn")?.addEventListener("click", async () => {

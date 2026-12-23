@@ -122,42 +122,87 @@
     try { localStorage.removeItem(CFG_KEY); } catch {}
   }
 
+  function withTimeout(promise, ms, label = "連線逾時") {
+    let timer = null;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label}（超過 ${Math.round(ms / 1000)} 秒）`)), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
+  }
+
   function loadScript(src) {
     return new Promise((resolve, reject) => {
       const existing = document.querySelector(`script[src="${src}"]`);
       if (existing) {
-        resolve();
+        if (existing.dataset.loaded === "1" || window.firebase) {
+          resolve();
+          return;
+        }
+        existing.addEventListener("load", () => resolve(), { once: true });
+        existing.addEventListener("error", () => reject(new Error(`無法載入 ${src}`)), { once: true });
         return;
       }
       const s = document.createElement("script");
       s.src = src;
       s.async = true;
-      s.onload = () => resolve();
+      s.onload = () => {
+        s.dataset.loaded = "1";
+        resolve();
+      };
       s.onerror = () => reject(new Error(`無法載入 ${src}`));
       document.head.appendChild(s);
     });
   }
 
   function ensureFirebase() {
-    if (db) return Promise.resolve(db);
+    if (db) {
+      try { db.goOnline(); } catch {}
+      return Promise.resolve(db);
+    }
     const cfg = getConfig();
     if (!cfg) return Promise.reject(new Error("尚未設定 Firebase"));
     if (sdkPromise) return sdkPromise;
-    sdkPromise = Promise.resolve()
-      .then(() => loadScript(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-app-compat.js`))
-      .then(() => loadScript(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-database-compat.js`))
-      .then(() => {
-        if (!window.firebase.apps.length) {
-          window.firebase.initializeApp(cfg);
-        }
-        db = window.firebase.database();
-        return db;
-      })
-      .catch((err) => {
-        sdkPromise = null;
-        throw err;
-      });
+    sdkPromise = withTimeout(
+      Promise.resolve()
+        .then(() => loadScript(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-app-compat.js`))
+        .then(() => loadScript(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-database-compat.js`))
+        .then(() => {
+          if (!window.firebase.apps.length) {
+            window.firebase.initializeApp(cfg);
+          }
+          db = window.firebase.database();
+          try { db.goOnline(); } catch {}
+          return db;
+        }),
+      10000,
+      "載入 Firebase 逾時"
+    ).catch((err) => {
+      sdkPromise = null;
+      throw err;
+    });
     return sdkPromise;
+  }
+
+  async function restJson(path, method = "GET", body = null, timeoutMs = 4000) {
+    const cfg = getConfig();
+    if (!cfg?.databaseURL) throw new Error("缺少 databaseURL");
+    const url = `${cfg.databaseURL.replace(/\/$/, "")}/${path}.json`;
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: body !== null ? { "Content-Type": "application/json" } : undefined,
+        body: body !== null ? JSON.stringify(body) : undefined,
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   function generateRoomCode() {
@@ -384,17 +429,22 @@
   }
 
   async function createRoom(nickname, seed, roleId = "tank") {
-    await ensureFirebase();
     const nick = saveNick(nickname);
     const myId = getPlayerId();
     const role = isValidRole(roleId) ? roleId : "tank";
     const roleHp = ML.STARTER_DECKS?.[role]?.maxHp || 40;
+    const nowTs = Date.now();
     let code = generateRoomCode();
-    for (let i = 0; i < 4; i++) {
-      const existsSnap = await db.ref(`rooms/${code}`).once("value");
-      if (!existsSnap.exists()) break;
-      code = generateRoomCode();
-    }
+
+    // Fast HTTPS REST collision check (never hangs Safari WebSocket; skips on timeout)
+    try {
+      for (let i = 0; i < 3; i++) {
+        const existing = await restJson(`rooms/${code}/hostId`, "GET", null, 1500);
+        if (!existing) break;
+        code = generateRoomCode();
+      }
+    } catch {}
+
     seenSupports = new Set();
     seenLogs = new Set();
     lastRoundToken = 0;
@@ -403,20 +453,55 @@
 
     const initial = {
       hostId: myId,
-      createdAt: serverNow(),
+      createdAt: nowTs,
       seed: String(seed || `MAZE-${1000 + Math.floor(Math.random() * 9000)}`).slice(0, 14),
       status: "lobby",
       floor: 0,
-      turn: 0
+      turn: 0,
+      players: {
+        [myId]: {
+          name: nick,
+          role,
+          hp: roleHp,
+          maxHp: roleHp,
+          block: 0,
+          combo: 0,
+          ready: false,
+          online: true,
+          joinedAt: nowTs,
+          lastSeen: nowTs
+        }
+      }
     };
-    await db.ref(`rooms/${code}`).set(initial);
-    await registerPresence(code, nick, roleHp, roleHp, role);
-    await pushLog(`${nick}（${ML.STARTER_DECKS?.[role]?.shortName || role}）開啟房間 ${code}`, code);
 
+    // Write via HTTPS REST first (instant & immune to iOS Safari suspended WebSocket!),
+    // then ensure Firebase SDK attaches live listener for real-time updates.
+    try {
+      await restJson(`rooms/${code}`, "PUT", initial, 6000);
+    } catch (restErr) {
+      await ensureFirebase();
+      await withTimeout(db.ref(`rooms/${code}`).set(initial), 8000, "建立房間逾時");
+    }
+
+    lastRoom = initial;
     activeCode = code;
     setSavedRoom(code);
-    subscribeRoom(code);
-    startHeartbeat();
+
+    // Attach SDK realtime listener in background (never block room UI on slow Safari WS handshake)
+    ensureFirebase()
+      .then(() => {
+        if (activeCode !== code) return;
+        subscribeRoom(code);
+        startHeartbeat();
+        try {
+          db.ref(`rooms/${code}/players/${myId}`).onDisconnect().update({ online: false, lastSeen: serverNow() });
+        } catch {}
+        pushLog(`${nick}（${ML.STARTER_DECKS?.[role]?.shortName || role}）開啟房間 ${code}`, code).catch(() => {});
+      })
+      .catch((err) => {
+        console.warn("Firebase live listener delayed:", err);
+      });
+
     return { ok: true, code, role, room: lastRoom };
   }
 

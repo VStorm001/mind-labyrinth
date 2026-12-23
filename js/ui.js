@@ -3,6 +3,7 @@
 
   const ML = window.ML;
   const Engine = ML.Engine;
+  const Coop = ML.Coop;
   const SAVE_KEY = "mind_labyrinth_v1";
   const PREF_KEY = "mind_labyrinth_prefs_v1";
   const BACKUP_KEY = "mind_labyrinth_corrupt_backup";
@@ -10,6 +11,9 @@
   let prefs = loadPrefs();
   let run = loadRun();
   let audioCtx = null;
+  let coopReady = false;
+  let coopLastLog = "";
+  let prefillRoomCode = "";
   // Transient one-shot visual feedback consumed on next render
   let fx = { enemyDmg: 0, playerDmg: 0, shieldGain: 0 };
 
@@ -367,11 +371,328 @@
     root.querySelectorAll("[data-node]").forEach(btn => {
       btn.addEventListener("click", () => {
         sfx("click");
+        if (Coop?.isActive() && Coop.isHost()) {
+          const node = (run.floors[run.floor] || []).find(n => n.id === btn.dataset.node);
+          if (node && (node.type === "combat" || node.type === "boss")) {
+            run.visited.push(node.id);
+            Coop.hostStartCombat(run.floor, ML.ENEMIES[node.enemyId]);
+            return;
+          }
+        }
         Engine.enterNode(run, btn.dataset.node);
         saveRun();
         renderAll();
       });
     });
+  }
+
+  function renderCoopBar() {
+    if (!Coop || !Coop.isActive()) return "";
+    const room = Coop.getRoom();
+    const code = Coop.getActiveCode();
+    const mates = Coop.getTeammates();
+    const myReady = coopReady;
+    const isHost = Coop.isHost();
+    const chips = mates.map(m => {
+      const onlineCls = m.online === false ? "offline" : "";
+      const readyBadge = m.ready ? "✓ 已就緒" : (m.online === false ? "離線" : "出牌中");
+      return `<span class="coop-mate ${onlineCls}">
+        <span class="coop-dot ${m.online === false ? "" : "on"}"></span>
+        <strong>${escapeHtml(m.name)}</strong>
+        <span class="ef-num">${m.hp}/${m.maxHp}</span>
+        <span>🛡️${m.block || 0}</span>
+        <span class="coop-state ${m.ready ? "ready" : ""}">${readyBadge}</span>
+      </span>`;
+    }).join("");
+    return `
+      <div class="coop-strip">
+        <div class="coop-head-row">
+          <span class="coop-room-tag">👥 協力房 <strong>${escapeHtml(code)}</strong>${isHost ? "（房主）" : ""}</span>
+          <span class="coop-state ${myReady ? "ready" : ""}">${myReady ? "你已準備結束回合" : "同時出牌中"}</span>
+          ${isHost && run.screen === "combat" ? `<button id="coopForceBtn" class="coop-mini-btn" type="button" title="若隊友斷線可強制結算">強制結算</button>` : ""}
+        </div>
+        <div class="coop-mates">${chips || `<span class="muted-text">等待隊友加入房間 ${escapeHtml(code)}…</span>`}</div>
+        ${coopLastLog ? `<div class="coop-log-line">${escapeHtml(coopLastLog)}</div>` : ""}
+      </div>
+    `;
+  }
+
+  function renderCoopModal() {
+    const body = document.getElementById("coopBody");
+    if (!body || !Coop) return;
+    const configured = Coop.isConfigured();
+    const active = Coop.isActive();
+
+    if (active) {
+      const code = Coop.getActiveCode();
+      const room = Coop.getRoom();
+      const players = Object.entries(room?.players || {}).map(([pid, p]) => ({ id: pid, ...p }));
+      const shareUrl = Coop.getShareUrl(code);
+      const isHost = Coop.isHost();
+      const hostHint = isHost
+        ? `<button id="coopStartRunBtn" class="ef-btn ef-btn-primary ef-btn-lg" type="button">開始協力迷宮（${players.filter(p => p.online !== false).length} 人）→</button>`
+        : `<p class="muted-text">等待房主按下「開始協力迷宮」…</p>`;
+      body.innerHTML = `
+        <div class="coop-room-card">
+          <div>
+            <span class="ef-eyebrow">房間代碼（上限 4 人）</span>
+            <div class="coop-code-big ef-num">${escapeHtml(code)}</div>
+          </div>
+          <button id="coopCopyLinkBtn" class="ef-btn" type="button">複製邀請連結</button>
+        </div>
+        <div class="coop-share-url"><code>${escapeHtml(shareUrl)}</code></div>
+        <div class="coop-player-list">
+          ${players.map(p => `
+            <div class="coop-player-row">
+              <span class="coop-dot ${p.online === false ? "" : "on"}"></span>
+              <strong>${escapeHtml(p.name)}</strong>
+              <span class="ef-tag">${p.id === room?.hostId ? "房主" : "隊員"}</span>
+              <span class="muted-text" style="margin-left:auto;">${p.online === false ? "離線" : "在線"}</span>
+            </div>
+          `).join("")}
+        </div>
+        <div class="modal-footer" style="justify-content:space-between;">
+          <button id="coopLeaveBtn" class="ef-btn" type="button">離開房間</button>
+          ${hostHint}
+        </div>
+      `;
+      document.getElementById("coopCopyLinkBtn")?.addEventListener("click", () => {
+        try {
+          navigator.clipboard.writeText(shareUrl);
+          toast("已複製房間邀請連結！");
+        } catch {
+          toast(`請手動複製：${shareUrl}`);
+        }
+      });
+      document.getElementById("coopLeaveBtn")?.addEventListener("click", async () => {
+        await Coop.leaveRoom();
+        coopReady = false;
+        coopLastLog = "";
+        updateCoopBtn();
+        renderCoopModal();
+        renderAll();
+      });
+      document.getElementById("coopStartRunBtn")?.addEventListener("click", async () => {
+        const seed = room?.seed || Engine.randomSeedString();
+        run = Engine.createRun(seed);
+        coopReady = false;
+        saveRun();
+        const f0 = run.floors[0][0];
+        const eDef = ML.ENEMIES[f0.enemyId];
+        await Coop.hostStartCombat(0, eDef);
+        document.getElementById("coopModal").classList.add("hidden");
+        document.getElementById("welcomeModal").classList.add("hidden");
+      });
+      return;
+    }
+
+    const nick = Coop.getSavedNick();
+    const joinVal = prefillRoomCode || Coop.getSavedRoom() || "";
+    body.innerHTML = `
+      <p class="muted-text">2～4 人同時出牌打共用血量的敵人！「開口求助」會真的送護盾與淨化給隊友，「積極回應」能呼應 15 秒內剛出牌的隊友。</p>
+      ${configured ? `
+        <div class="form-row">
+          <label for="coopNickInput">你的暱稱（顯示給隊友）</label>
+          <input id="coopNickInput" type="text" maxlength="16" value="${escapeHtml(nick)}" placeholder="例如：小明" />
+        </div>
+        <div class="coop-actions-grid">
+          <div class="coop-box">
+            <strong>開啟新房間</strong>
+            <p class="muted-text">產生 4 碼房號與連結邀朋友加入。</p>
+            <button id="coopCreateBtn" class="ef-btn ef-btn-primary" type="button">建立 4 碼房間</button>
+          </div>
+          <div class="coop-box">
+            <strong>加入隊友房間</strong>
+            <input id="coopCodeInput" type="text" maxlength="4" value="${escapeHtml(joinVal)}" placeholder="輸入 4 碼房號" style="text-transform:uppercase;" />
+            <button id="coopJoinBtn" class="ef-btn" type="button">加入房間</button>
+          </div>
+        </div>
+        <details class="coop-details">
+          <summary>進階：更換或清除本機 Firebase 設定</summary>
+          <div class="form-row">
+            <textarea id="coopCfgInput" rows="4" placeholder='貼上 firebaseConfig JSON（僅儲存在本機瀏覽器）'></textarea>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button id="coopSaveCfgBtn" class="ef-btn" type="button">儲存設定</button>
+            <button id="coopClearCfgBtn" class="ef-btn" type="button">清除本機設定</button>
+          </div>
+        </details>
+      ` : `
+        <div class="ef-notice">
+          <strong>尚未填入 Firebase 連線設定</strong>
+          <p>單機版可繼續完整遊玩！若要啟用 2～4 人即時協力，請依 <code>FIREBASE_SETUP.md</code> 申請免費 Spark 專案，並貼上 <code>firebaseConfig</code>（可暫存在本機測試，或填入 <code>js/coop-config.js</code> 公開使用）。</p>
+        </div>
+        <div class="form-row">
+          <label for="coopCfgInput">貼上 Firebase 設定 JSON（僅儲存在本機瀏覽器）</label>
+          <textarea id="coopCfgInput" rows="5" placeholder='{ "apiKey": "...", "databaseURL": "...", "projectId": "..." }'></textarea>
+        </div>
+        <div class="modal-footer">
+          <button id="coopSaveCfgBtn" class="ef-btn ef-btn-primary" type="button">儲存並啟用多人</button>
+        </div>
+      `}
+    `;
+
+    document.getElementById("coopSaveCfgBtn")?.addEventListener("click", () => {
+      const res = Coop.saveLocalConfig(document.getElementById("coopCfgInput").value);
+      if (!res.ok) {
+        toast(res.reason);
+        return;
+      }
+      toast("已儲存 Firebase 設定！重新點擊開房即可連線。");
+      renderCoopModal();
+    });
+    document.getElementById("coopClearCfgBtn")?.addEventListener("click", () => {
+      Coop.clearLocalConfig();
+      toast("已清除本機 Firebase 設定");
+      renderCoopModal();
+    });
+    document.getElementById("coopCreateBtn")?.addEventListener("click", async () => {
+      const n = document.getElementById("coopNickInput").value;
+      try {
+        toast("正在建立房間…");
+        const res = await Coop.createRoom(n, Engine.randomSeedString());
+        if (res.ok) {
+          sfx("win");
+          toast(`已建立房間 ${res.code}！`);
+          updateCoopBtn();
+          renderCoopModal();
+        }
+      } catch (e) {
+        toast(`建立失敗：${e?.message || e}`);
+      }
+    });
+    document.getElementById("coopJoinBtn")?.addEventListener("click", async () => {
+      const n = document.getElementById("coopNickInput").value;
+      const code = document.getElementById("coopCodeInput").value;
+      try {
+        const res = await Coop.joinRoom(code, n, run?.hp || 40, run?.maxHp || 40);
+        if (!res.ok) {
+          toast(res.reason);
+          return;
+        }
+        sfx("win");
+        toast(`已加入房間 ${res.code}！`);
+        updateCoopBtn();
+        renderCoopModal();
+      } catch (e) {
+        toast(`加入失敗：${e?.message || e}`);
+      }
+    });
+  }
+
+  function updateCoopBtn() {
+    const lbl = document.getElementById("coopLabel");
+    if (!lbl || !Coop) return;
+    if (Coop.isActive()) {
+      lbl.textContent = Coop.getActiveCode();
+    } else {
+      lbl.textContent = "多人";
+    }
+  }
+
+  function wireCoop() {
+    if (!Coop) return;
+    Coop.setHandlers({
+      onRoom: (room) => {
+        updateCoopBtn();
+        if (!room) return;
+        const coopModal = document.getElementById("coopModal");
+        if (coopModal && !coopModal.classList.contains("hidden")) {
+          renderCoopModal();
+        }
+        // Sync shared enemy HP live into current combat
+        if (run && run.screen === "combat" && run.combat && room.combat && room.combat.enemyId === run.combat.enemyId) {
+          run.combat.enemyHp = room.combat.enemyHp;
+          run.combat.enemyMaxHp = room.combat.enemyMaxHp;
+          run.combat.enemyStr = room.combat.enemyStr || 0;
+          if (room.combat.enemyHp <= 0) {
+            coopReady = false;
+            Engine.finishCombatVictory(run);
+            sfx("win");
+            toast("隊伍成功突破此層！", "win");
+            saveRun();
+          }
+          renderAll();
+        }
+        // Auto-advance round when host sees all online players ready
+        if (Coop.isHost() && run && run.screen === "combat" && run.combat && room.status === "combat") {
+          const onlinePlayers = Object.values(room.players || {}).filter(p => p.online !== false);
+          if (onlinePlayers.length > 0 && onlinePlayers.every(p => p.ready)) {
+            Coop.hostAdvanceRound((room.combat.intentIdx || 0) + 1, (room.turn || 1) + 1);
+          }
+        }
+      },
+      onCombatStart: (room) => {
+        if (!run) run = Engine.createRun(room.seed || Engine.randomSeedString());
+        run.floor = room.floor || 0;
+        coopReady = false;
+        Engine.startCombat(run, room.combat.enemyId, {
+          enemyHp: room.combat.enemyHp,
+          enemyMaxHp: room.combat.enemyMaxHp,
+          enemyStr: room.combat.enemyStr || 0,
+          intentIdx: room.combat.intentIdx || 0
+        });
+        document.getElementById("coopModal")?.classList.add("hidden");
+        document.getElementById("welcomeModal")?.classList.add("hidden");
+        toast(`協力戰鬥開始：「${room.combat.enemyName}」`, "win");
+        saveRun();
+        renderAll();
+      },
+      onRoundAdvance: (room) => {
+        if (!run || run.screen !== "combat" || !run.combat) return;
+        coopReady = false;
+        const beforeEnemy = run.combat.enemyHp;
+        const res = Engine.endTurn(run);
+        if (run.combat && beforeEnemy > run.combat.enemyHp) {
+          Coop.dealEnemyDamage(beforeEnemy - run.combat.enemyHp);
+        }
+        if (room.combat && run.combat) {
+          run.combat.enemyHp = room.combat.enemyHp;
+          run.combat.intentIdx = room.combat.intentIdx || run.combat.intentIdx;
+        }
+        fx = { enemyDmg: 0, playerDmg: res.hpLost || 0, shieldGain: 0 };
+        if (res.defeated) {
+          sfx("lose");
+          toast("你的 HP 歸零了！", "hit");
+        } else if (res.hpLost > 0) {
+          sfx("hit");
+        } else {
+          sfx("click");
+        }
+        saveRun();
+        Coop.syncPlayer({ hp: run.hp, maxHp: run.maxHp, block: run.combat?.block || 0, combo: run.combat?.combo || 0, ready: false });
+        renderAll();
+      },
+      onSupport: (sup) => {
+        if (!run || run.screen !== "combat") return;
+        const note = Engine.applySupportBuff(run, sup.kind, sup.amount);
+        if (note) {
+          coopLastLog = `🤝 ${sup.fromName} 支援了你：${note}`;
+          toast(coopLastLog, "evo");
+          sfx("evolve");
+          saveRun();
+          Coop.syncPlayer({ hp: run.hp, maxHp: run.maxHp, block: run.combat?.block || 0, combo: run.combat?.combo || 0, ready: coopReady });
+          renderAll();
+        }
+      },
+      onLog: (txt) => {
+        coopLastLog = txt;
+      },
+      onError: (msg) => {
+        toast(msg);
+      }
+    });
+
+    // Detect invite URL ?room=XXXX
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const rCode = params.get("room");
+      if (rCode && /^[A-Za-z0-9]{4}$/.test(rCode)) {
+        prefillRoomCode = rCode.toUpperCase();
+        renderCoopModal();
+        document.getElementById("coopModal").classList.remove("hidden");
+      }
+    } catch {}
   }
 
   function renderCombat(root) {
@@ -419,6 +740,7 @@
 
     root.innerHTML = `
       <div class="arena">
+        ${renderCoopBar()}
         <!-- 上半部：敵方戰場（電腦拖曳放開出牌區） -->
         <div class="enemy-panel ${curFx.enemyDmg > 0 ? "hit-shake" : ""}" id="enemyDropZone">
           <div class="drop-hint" aria-hidden="true">放開即可打出</div>
@@ -473,7 +795,7 @@
         <div class="hand-grid" id="handGrid">
           ${c.hand.map((inst, idx) => {
             const def = ML.CARDS[inst.id];
-            const playable = c.energy >= def.cost;
+            const playable = !coopReady && c.energy >= def.cost;
             return `
               <button type="button"
                 class="play-card ${cardKindClass(def)} ${playable ? "" : "unplayable"} ${def.evolved ? "evolved" : ""}"
@@ -493,8 +815,12 @@
             <span class="pile-info">第 ${c.turn} 回合 │ 抽牌 ${c.drawPile.length} │ 棄牌 ${c.discardPile.length}</span>
             <span class="pile-hint">${hasPlayable ? "點牌即出 · 點「?」看原理" : "能量已用完 → 按右側結束回合"}</span>
           </div>
-          <button id="endTurnBtn" class="ef-btn ef-btn-lg ef-cut-btn ${hasPlayable ? "ef-btn-primary" : "btn-end-ready"}" type="button">
-            ${hasPlayable ? "結束回合 →" : "結束回合（換敵人）→"}
+          <button id="endTurnBtn" class="ef-btn ef-btn-lg ef-cut-btn ${hasPlayable && !coopReady ? "ef-btn-primary" : "btn-end-ready"}" type="button" ${coopReady ? "disabled" : ""}>
+            ${coopReady
+              ? "已準備，等待隊友…"
+              : (Coop?.isActive()
+                ? (hasPlayable ? "準備結束回合 →" : "準備好了（等隊友）→")
+                : (hasPlayable ? "結束回合 →" : "結束回合（換敵人）→"))}
           </button>
         </div>
       </div>
@@ -564,14 +890,66 @@
     });
 
     document.getElementById("endTurnBtn")?.addEventListener("click", executeEndTurn);
+    document.getElementById("coopForceBtn")?.addEventListener("click", () => {
+      if (Coop?.isActive() && Coop.isHost() && run.combat) {
+        const room = Coop.getRoom();
+        Coop.hostAdvanceRound((room?.combat?.intentIdx || 0) + 1, (room?.turn || 1) + 1);
+      }
+    });
   }
 
   function executePlay(uid) {
+    if (coopReady) return;
+    const prevInst = run.combat?.hand.find(x => x.uid === uid);
+    const prevDef = prevInst ? ML.CARDS[prevInst.id] : null;
+    const prevEnemyHp = run.combat?.enemyHp || 0;
     const res = Engine.playCard(run, uid);
     if (!res.ok) {
       toast(res.reason || "無法打出此牌");
       return;
     }
+
+    // Co-op real-time sync & genuine R-card teamwork
+    if (Coop?.isActive() && prevDef) {
+      // Restore enemy HP briefly to let atomic transaction compute exact shared HP
+      if (run.combat && res.enemyHpDelta > 0) {
+        run.combat.enemyHp = Math.max(0, prevEnemyHp - res.enemyHpDelta);
+        Coop.dealEnemyDamage(res.enemyHpDelta);
+      } else if (res.combatWon && res.enemyHpDelta > 0) {
+        Coop.dealEnemyDamage(res.enemyHpDelta);
+      }
+      Coop.recordLastPlay(prevDef.name);
+      const myName = Coop.getSavedNick() || "隊友";
+      const room = Coop.getRoom();
+      if (prevDef.id === "r_ask") {
+        const target = Coop.getLowestHpTeammate();
+        if (target) {
+          Coop.sendSupport("shield", 6, target.id);
+          Coop.sendSupport("cleanse", 1, target.id);
+          Coop.pushLog(`${myName} 對 ${target.name} 送出「組員支援」（護盾 +6＋淨化）`);
+          toast(`已送出組員支援給 ${target.name}！`, "win");
+        }
+      } else if (prevDef.id === "r_acr") {
+        const lp = room?.lastPlay;
+        if (lp && lp.pid !== Coop.getPlayerId() && Date.now() - (lp.ts || 0) <= 15000) {
+          Coop.sendSupport("acr", 4, lp.pid);
+          Engine.applySupportBuff(run, "draw", 1);
+          Coop.pushLog(`${myName} 積極回應了 ${lp.name} 的「${lp.cardName}」！雙方獲得支援`);
+          toast(`積極回應 ${lp.name}！額外抽 1 張`, "evo");
+        }
+      } else if (prevDef.id === "r_mentor") {
+        Coop.sendSupport("team_shield", 3, "all");
+        Coop.pushLog(`${myName} 請教前輩，全隊共享護盾 +3`);
+      }
+      Coop.syncPlayer({
+        hp: run.hp,
+        maxHp: run.maxHp,
+        block: run.combat?.block || 0,
+        combo: run.combat?.combo || 0,
+        ready: false
+      });
+    }
+
     fx = {
       enemyDmg: res.enemyHpDelta || 0,
       playerDmg: res.hpDelta < 0 ? Math.abs(res.hpDelta) : 0,
@@ -591,6 +969,21 @@
   }
 
   function executeEndTurn() {
+    if (Coop?.isActive()) {
+      if (coopReady) return;
+      coopReady = true;
+      sfx("click");
+      toast("已準備結束回合，等待隊友…");
+      Coop.syncPlayer({
+        hp: run.hp,
+        maxHp: run.maxHp,
+        block: run.combat?.block || 0,
+        combo: run.combat?.combo || 0,
+        ready: true
+      });
+      renderAll();
+      return;
+    }
     const res = Engine.endTurn(run);
     fx = { enemyDmg: 0, playerDmg: res.hpLost || 0, shieldGain: 0 };
     if (res.won) {
@@ -817,6 +1210,10 @@
       applyTheme();
       if (prefs.soundOn) sfx("click");
     });
+    document.getElementById("coopBtn").addEventListener("click", () => {
+      renderCoopModal();
+      document.getElementById("coopModal").classList.remove("hidden");
+    });
     document.getElementById("fontBtn").addEventListener("click", toggleLargeText);
     document.getElementById("welcomeFontBtn").addEventListener("click", toggleLargeText);
     document.getElementById("themeBtn").addEventListener("click", () => {
@@ -831,11 +1228,11 @@
     window.addEventListener("keydown", (e) => {
       const tag = e.target?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") {
-        if (e.key === "Escape") ["deckModal", "seedModal", "cardInfoModal"].forEach(id => document.getElementById(id).classList.add("hidden"));
+        if (e.key === "Escape") ["deckModal", "seedModal", "cardInfoModal", "coopModal"].forEach(id => document.getElementById(id).classList.add("hidden"));
         return;
       }
       if (e.key === "Escape") {
-        ["deckModal", "seedModal", "cardInfoModal"].forEach(id => document.getElementById(id).classList.add("hidden"));
+        ["deckModal", "seedModal", "cardInfoModal", "coopModal"].forEach(id => document.getElementById(id).classList.add("hidden"));
       } else if (e.key === "m" || e.key === "M") {
         prefs.soundOn = !prefs.soundOn;
         savePrefs();
@@ -862,6 +1259,7 @@
   }
 
   bindGlobal();
+  wireCoop();
   if (run) renderTelemetry();
   registerSW();
 })();

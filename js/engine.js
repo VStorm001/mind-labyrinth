@@ -164,17 +164,19 @@
     if (run.lastLog.length > 5) run.lastLog.pop();
   }
 
-  function startCombat(run, enemyId) {
+  function startCombat(run, enemyId, opts = {}) {
     const eDef = ML.ENEMIES[enemyId] || ML.ENEMIES.rumination;
     const rng = getRunRng(run);
     const drawPile = shuffle(run.deck.map(x => ({ ...x })), rng);
+    const maxHp = typeof opts.enemyMaxHp === "number" && opts.enemyMaxHp > 0 ? opts.enemyMaxHp : eDef.maxHp;
+    const curHp = typeof opts.enemyHp === "number" ? Math.max(0, Math.min(maxHp, opts.enemyHp)) : maxHp;
     run.combat = {
       enemyId: eDef.id,
       enemyName: eDef.name,
-      enemyHp: eDef.maxHp,
-      enemyMaxHp: eDef.maxHp,
-      enemyStr: 0,
-      intentIdx: 0,
+      enemyHp: curHp,
+      enemyMaxHp: maxHp,
+      enemyStr: opts.enemyStr || 0,
+      intentIdx: opts.intentIdx || 0,
       turn: 1,
       energy: 3,
       maxEnergy: 3,
@@ -193,6 +195,25 @@
     run.lastLog = [`遭遇「${eDef.name}」`];
     drawCards(run, 5);
     return run;
+  }
+
+  function applySupportBuff(run, kind, amount = 0) {
+    const c = run.combat;
+    if (!c || run.screen !== "combat") return "";
+    if (kind === "shield" || kind === "team_shield" || kind === "acr") {
+      const add = Math.max(0, amount || 4);
+      c.block += add;
+      return `護盾 +${add}`;
+    }
+    if (kind === "cleanse") {
+      const cl = cleanseDebuffs(run, Math.max(1, amount || 1));
+      return cl > 0 ? `淨化 ${cl} 層負面` : "目前無負面狀態";
+    }
+    if (kind === "draw") {
+      drawCards(run, Math.max(1, amount || 1));
+      return `抽 ${Math.max(1, amount || 1)} 張牌`;
+    }
+    return "";
   }
 
   function dealProgress(run, baseAmount) {
@@ -673,6 +694,8 @@
   ML.Engine = {
     createRun,
     startCombat,
+    finishCombatVictory,
+    applySupportBuff,
     playCard,
     endTurn,
     enterNode,

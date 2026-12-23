@@ -1,0 +1,551 @@
+/* ==========================================================================
+   心智迷宮 Mind Labyrinth — Firebase Realtime Database 多人協力模組
+   2～4 人即時協力推塔（同時出牌制、原子交易扣血、互送支援與斷線偵測）
+   未設定 Firebase 時保持優雅降級，不影響單機遊玩。
+   ========================================================================== */
+(() => {
+  "use strict";
+
+  const ML = (window.ML = window.ML || {});
+  const CFG_KEY = "mind_labyrinth_firebase_cfg";
+  const PID_KEY = "mind_labyrinth_coop_pid";
+  const NICK_KEY = "mind_labyrinth_coop_nick";
+  const ROOM_KEY = "mind_labyrinth_coop_room";
+  const FB_VER = "10.14.1";
+  const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+  let db = null;
+  let sdkPromise = null;
+  let roomRef = null;
+  let activeCode = null;
+  let activeListener = null;
+  let lastRoom = null;
+  let seenSupports = new Set();
+  let seenLogs = new Set();
+  let lastRoundToken = 0;
+  let handlers = {
+    onRoom: () => {},
+    onSupport: () => {},
+    onRoundAdvance: () => {},
+    onCombatStart: () => {},
+    onLog: () => {},
+    onError: () => {}
+  };
+
+  function getPlayerId() {
+    try {
+      let id = localStorage.getItem(PID_KEY);
+      if (!id || id.length < 6) {
+        id = "p_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+        localStorage.setItem(PID_KEY, id);
+      }
+      return id;
+    } catch {
+      return "p_" + Math.random().toString(36).slice(2, 12);
+    }
+  }
+
+  function getSavedNick() {
+    try { return localStorage.getItem(NICK_KEY) || ""; } catch { return ""; }
+  }
+
+  function saveNick(nick) {
+    const clean = String(nick || "").trim().slice(0, 16) || "冒險者";
+    try { localStorage.setItem(NICK_KEY, clean); } catch {}
+    return clean;
+  }
+
+  function getSavedRoom() {
+    try { return localStorage.getItem(ROOM_KEY) || ""; } catch { return ""; }
+  }
+
+  function setSavedRoom(code) {
+    try {
+      if (code) localStorage.setItem(ROOM_KEY, code);
+      else localStorage.removeItem(ROOM_KEY);
+    } catch {}
+  }
+
+  function isValidConfig(cfg) {
+    return Boolean(cfg && cfg.apiKey && cfg.databaseURL && cfg.projectId);
+  }
+
+  function getConfig() {
+    if (isValidConfig(ML.FIREBASE_CONFIG)) return ML.FIREBASE_CONFIG;
+    try {
+      const raw = localStorage.getItem(CFG_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (isValidConfig(parsed)) return parsed;
+      }
+    } catch {}
+    return null;
+  }
+
+  // Safe parser accepting either strict JSON or pasted JS object literal (no eval!)
+  function parseConfigText(rawText) {
+    const txt = String(rawText || "").trim();
+    if (!txt) return null;
+    try {
+      const direct = JSON.parse(txt);
+      if (isValidConfig(direct)) return direct;
+    } catch {}
+    const obj = {};
+    const keys = ["apiKey", "authDomain", "databaseURL", "projectId", "storageBucket", "messagingSenderId", "appId"];
+    for (const k of keys) {
+      const m = txt.match(new RegExp(`["']?${k}["']?\\s*:\\s*["']([^"']+)["']`));
+      if (m) obj[k] = m[1].trim();
+    }
+    return isValidConfig(obj) ? obj : null;
+  }
+
+  function saveLocalConfig(rawText) {
+    const parsed = parseConfigText(rawText);
+    if (!parsed) return { ok: false, reason: "設定缺少 apiKey、databaseURL 或 projectId" };
+    try { localStorage.setItem(CFG_KEY, JSON.stringify(parsed)); } catch {}
+    return { ok: true, config: parsed };
+  }
+
+  function clearLocalConfig() {
+    try { localStorage.removeItem(CFG_KEY); } catch {}
+  }
+
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector(`script[src="${src}"]`);
+      if (existing) {
+        resolve();
+        return;
+      }
+      const s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error(`無法載入 ${src}`));
+      document.head.appendChild(s);
+    });
+  }
+
+  function ensureFirebase() {
+    if (db) return Promise.resolve(db);
+    const cfg = getConfig();
+    if (!cfg) return Promise.reject(new Error("尚未設定 Firebase"));
+    if (sdkPromise) return sdkPromise;
+    sdkPromise = Promise.resolve()
+      .then(() => loadScript(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-app-compat.js`))
+      .then(() => loadScript(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-database-compat.js`))
+      .then(() => {
+        if (!window.firebase.apps.length) {
+          window.firebase.initializeApp(cfg);
+        }
+        db = window.firebase.database();
+        return db;
+      })
+      .catch((err) => {
+        sdkPromise = null;
+        throw err;
+      });
+    return sdkPromise;
+  }
+
+  function generateRoomCode() {
+    let out = "";
+    for (let i = 0; i < 4; i++) {
+      out += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    }
+    return out;
+  }
+
+  function scaleEnemyHp(baseHp, playerCount) {
+    const n = Math.max(1, Math.min(4, Number(playerCount) || 1));
+    return Math.round(baseHp * (1 + 0.7 * (n - 1)));
+  }
+
+  function getShareUrl(code) {
+    const c = code || activeCode || "";
+    const base = window.location.origin + window.location.pathname;
+    return c ? `${base}?room=${encodeURIComponent(c)}` : base;
+  }
+
+  function serverNow() {
+    return window.firebase?.database?.ServerValue?.TIMESTAMP || Date.now();
+  }
+
+  function setHandlers(next) {
+    handlers = { ...handlers, ...next };
+  }
+
+  function detachListener() {
+    if (roomRef && activeListener) {
+      roomRef.off("value", activeListener);
+    }
+    roomRef = null;
+    activeListener = null;
+  }
+
+  function subscribeRoom(code) {
+    detachListener();
+    const myId = getPlayerId();
+    roomRef = db.ref(`rooms/${code}`);
+    activeListener = roomRef.on(
+      "value",
+      (snap) => {
+        const room = snap.val();
+        if (!room) {
+          lastRoom = null;
+          handlers.onRoom(null);
+          return;
+        }
+        const prevFloor = lastRoom?.floor;
+        const prevCombat = lastRoom?.combat;
+        const nextCombat = room.combat;
+        lastRoom = room;
+
+        // Detect combat start / new floor enemy
+        if (nextCombat && nextCombat.roundToken === 1) {
+          const isNewEnemy = !prevCombat || prevCombat.enemyId !== nextCombat.enemyId || prevFloor !== room.floor;
+          if (isNewEnemy || lastRoundToken !== 1) {
+            lastRoundToken = 1;
+            handlers.onCombatStart(room);
+          }
+        }
+
+        // Detect synchronized round advance from host
+        if (nextCombat && nextCombat.roundToken > 1 && nextCombat.roundToken !== lastRoundToken) {
+          lastRoundToken = nextCombat.roundToken;
+          handlers.onRoundAdvance(room);
+        }
+
+        // Deliver newly arrived supports targeted at me or whole team
+        if (room.supports) {
+          const entries = Object.entries(room.supports);
+          for (const [sid, sup] of entries) {
+            if (seenSupports.has(sid)) continue;
+            seenSupports.add(sid);
+            // Ignore stale supports created before joining (only deliver recent ones or during active play)
+            if (sup && sup.fromId !== myId && (!sup.toId || sup.toId === myId || sup.toId === "all")) {
+              handlers.onSupport(sup, sid);
+            }
+          }
+        }
+
+        // Surface newest log line
+        if (room.logs) {
+          const entries = Object.entries(room.logs).sort((a, b) => (a[1]?.ts || 0) - (b[1]?.ts || 0));
+          for (const [lid, entry] of entries) {
+            if (seenLogs.has(lid)) continue;
+            seenLogs.add(lid);
+            if (entry?.text) handlers.onLog(entry.text);
+          }
+        }
+
+        handlers.onRoom(room);
+      },
+      (err) => {
+        handlers.onError(err?.message || "連線同步失敗");
+      }
+    );
+  }
+
+  async function registerPresence(code, nick, hp, maxHp) {
+    const myId = getPlayerId();
+    const pRef = db.ref(`rooms/${code}/players/${myId}`);
+    await pRef.update({
+      name: nick,
+      hp: hp ?? 40,
+      maxHp: maxHp ?? 40,
+      block: 0,
+      combo: 0,
+      ready: false,
+      online: true,
+      joinedAt: serverNow(),
+      lastSeen: serverNow()
+    });
+    try {
+      pRef.onDisconnect().update({ online: false, lastSeen: serverNow() });
+    } catch {}
+  }
+
+  async function createRoom(nickname, seed) {
+    await ensureFirebase();
+    const nick = saveNick(nickname);
+    const myId = getPlayerId();
+    const code = generateRoomCode();
+    seenSupports = new Set();
+    seenLogs = new Set();
+    lastRoundToken = 0;
+
+    const initial = {
+      hostId: myId,
+      createdAt: serverNow(),
+      seed: String(seed || `MAZE-${1000 + Math.floor(Math.random() * 9000)}`).slice(0, 14),
+      status: "lobby",
+      floor: 0,
+      turn: 0
+    };
+    await db.ref(`rooms/${code}`).set(initial);
+    await registerPresence(code, nick, 40, 40);
+    await pushLog(`${nick} 開啟了協力房間 ${code}`, code);
+
+    activeCode = code;
+    setSavedRoom(code);
+    subscribeRoom(code);
+    return { ok: true, code, room: lastRoom };
+  }
+
+  async function joinRoom(rawCode, nickname, playerHp = 40, playerMaxHp = 40) {
+    const code = String(rawCode || "").trim().toUpperCase().slice(0, 4);
+    if (!/^[A-Z0-9]{4}$/.test(code)) {
+      return { ok: false, reason: "請輸入 4 碼英數房號" };
+    }
+    await ensureFirebase();
+    const nick = saveNick(nickname);
+    const myId = getPlayerId();
+    const snap = await db.ref(`rooms/${code}`).once("value");
+    const room = snap.val();
+    if (!room) {
+      return { ok: false, reason: `找不到房間 ${code}` };
+    }
+    const existingPlayers = room.players || {};
+    const count = Object.keys(existingPlayers).length;
+    if (!existingPlayers[myId] && count >= 4) {
+      return { ok: false, reason: "此房間已滿（上限 4 人）" };
+    }
+
+    // Mark historical supports/logs as already seen on join
+    seenSupports = new Set(Object.keys(room.supports || {}));
+    seenLogs = new Set(Object.keys(room.logs || {}));
+    lastRoundToken = room.combat?.roundToken || 0;
+
+    await registerPresence(code, nick, playerHp, playerMaxHp);
+    await pushLog(`${nick} 加入了隊伍`, code);
+
+    activeCode = code;
+    setSavedRoom(code);
+    subscribeRoom(code);
+    return { ok: true, code, room };
+  }
+
+  async function leaveRoom() {
+    if (!activeCode || !db) {
+      activeCode = null;
+      lastRoom = null;
+      setSavedRoom("");
+      detachListener();
+      return;
+    }
+    const myId = getPlayerId();
+    const code = activeCode;
+    detachListener();
+    try {
+      await db.ref(`rooms/${code}/players/${myId}`).update({
+        online: false,
+        ready: false,
+        lastSeen: serverNow()
+      });
+    } catch {}
+    activeCode = null;
+    lastRoom = null;
+    lastRoundToken = 0;
+    setSavedRoom("");
+    handlers.onRoom(null);
+  }
+
+  function isActive() {
+    return Boolean(activeCode && db);
+  }
+
+  function isHost() {
+    return Boolean(lastRoom && lastRoom.hostId === getPlayerId());
+  }
+
+  function getRoom() {
+    return lastRoom;
+  }
+
+  function getActiveCode() {
+    return activeCode;
+  }
+
+  function getTeammates() {
+    if (!lastRoom?.players) return [];
+    const myId = getPlayerId();
+    return Object.entries(lastRoom.players)
+      .filter(([pid]) => pid !== myId)
+      .map(([pid, p]) => ({ id: pid, ...p }));
+  }
+
+  function getLowestHpTeammate() {
+    const mates = getTeammates().filter(m => m.online !== false);
+    if (!mates.length) return null;
+    mates.sort((a, b) => (a.hp / (a.maxHp || 40)) - (b.hp / (b.maxHp || 40)));
+    return mates[0];
+  }
+
+  async function syncPlayer(snap) {
+    if (!isActive()) return;
+    const myId = getPlayerId();
+    try {
+      await db.ref(`rooms/${activeCode}/players/${myId}`).update({
+        hp: Math.max(0, Math.min(100, Math.round(snap.hp || 0))),
+        maxHp: Math.max(1, Math.min(100, Math.round(snap.maxHp || 40))),
+        block: Math.max(0, Math.min(200, Math.round(snap.block || 0))),
+        combo: Math.max(0, Math.min(99, Math.round(snap.combo || 0))),
+        ready: Boolean(snap.ready),
+        online: true,
+        lastSeen: serverNow()
+      });
+    } catch {}
+  }
+
+  // Atomic transaction prevents race conditions when multiple players attack at once
+  async function dealEnemyDamage(amount) {
+    if (!isActive() || amount <= 0) return null;
+    const hpRef = db.ref(`rooms/${activeCode}/combat/enemyHp`);
+    try {
+      const res = await hpRef.transaction((cur) => {
+        if (typeof cur !== "number") return cur;
+        return Math.max(0, cur - Math.round(amount));
+      });
+      return res.snapshot ? res.snapshot.val() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function bumpEnemyStr(amount) {
+    if (!isActive() || amount <= 0) return;
+    const ref = db.ref(`rooms/${activeCode}/combat/enemyStr`);
+    try {
+      await ref.transaction((cur) => Math.min(50, (typeof cur === "number" ? cur : 0) + amount));
+    } catch {}
+  }
+
+  async function recordLastPlay(cardName) {
+    if (!isActive()) return;
+    const myId = getPlayerId();
+    const nick = saveNick(getSavedNick());
+    try {
+      await db.ref(`rooms/${activeCode}/lastPlay`).set({
+        pid: myId,
+        name: nick,
+        cardName: String(cardName || "").slice(0, 24),
+        ts: Date.now()
+      });
+    } catch {}
+  }
+
+  async function sendSupport(kind, amount, toId = "all") {
+    if (!isActive()) return;
+    const myId = getPlayerId();
+    const nick = saveNick(getSavedNick());
+    try {
+      const ref = db.ref(`rooms/${activeCode}/supports`).push();
+      seenSupports.add(ref.key);
+      await ref.set({
+        fromId: myId,
+        fromName: nick,
+        toId: toId || "all",
+        kind,
+        amount: Math.max(0, Math.min(50, Math.round(amount || 0))),
+        ts: Date.now()
+      });
+    } catch {}
+  }
+
+  async function pushLog(text, overrideCode) {
+    const code = overrideCode || activeCode;
+    if (!code || !db) return;
+    try {
+      const ref = db.ref(`rooms/${code}/logs`).push();
+      seenLogs.add(ref.key);
+      await ref.set({
+        text: String(text || "").slice(0, 120),
+        ts: Date.now()
+      });
+    } catch {}
+  }
+
+  async function hostStartCombat(floorIdx, enemyDef) {
+    if (!isActive() || !isHost()) return;
+    const players = lastRoom?.players || {};
+    const activeCount = Math.max(1, Object.values(players).filter(p => p.online !== false).length);
+    const maxHp = scaleEnemyHp(enemyDef.maxHp, activeCount);
+    lastRoundToken = 1;
+    const updates = {
+      status: "combat",
+      floor: floorIdx,
+      turn: 1,
+      combat: {
+        enemyId: enemyDef.id,
+        enemyName: enemyDef.name,
+        enemyHp: maxHp,
+        enemyMaxHp: maxHp,
+        enemyStr: 0,
+        intentIdx: 0,
+        roundToken: 1
+      }
+    };
+    for (const pid of Object.keys(players)) {
+      updates[`players/${pid}/ready`] = false;
+    }
+    await db.ref(`rooms/${activeCode}`).update(updates);
+    await pushLog(`隊伍（${activeCount} 人）遭遇「${enemyDef.name}」HP ${maxHp}`);
+  }
+
+  async function hostAdvanceRound(enemyIntentIdx, nextTurn) {
+    if (!isActive() || !isHost() || !lastRoom?.combat) return;
+    const nextToken = (lastRoom.combat.roundToken || 1) + 1;
+    lastRoundToken = nextToken;
+    const players = lastRoom.players || {};
+    const updates = {
+      turn: nextTurn,
+      "combat/intentIdx": enemyIntentIdx,
+      "combat/roundToken": nextToken
+    };
+    for (const pid of Object.keys(players)) {
+      updates[`players/${pid}/ready`] = false;
+    }
+    await db.ref(`rooms/${activeCode}`).update(updates);
+  }
+
+  async function hostSetStatus(status, nextFloor) {
+    if (!isActive() || !isHost()) return;
+    const updates = { status };
+    if (typeof nextFloor === "number") updates.floor = nextFloor;
+    await db.ref(`rooms/${activeCode}`).update(updates);
+  }
+
+  ML.Coop = {
+    getPlayerId,
+    getSavedNick,
+    saveNick,
+    getSavedRoom,
+    getConfig,
+    saveLocalConfig,
+    clearLocalConfig,
+    isConfigured: () => Boolean(getConfig()),
+    ensureFirebase,
+    createRoom,
+    joinRoom,
+    leaveRoom,
+    isActive,
+    isHost,
+    getRoom,
+    getActiveCode,
+    getTeammates,
+    getLowestHpTeammate,
+    syncPlayer,
+    dealEnemyDamage,
+    bumpEnemyStr,
+    recordLastPlay,
+    sendSupport,
+    pushLog,
+    hostStartCombat,
+    hostAdvanceRound,
+    hostSetStatus,
+    scaleEnemyHp,
+    getShareUrl,
+    setHandlers
+  };
+})();

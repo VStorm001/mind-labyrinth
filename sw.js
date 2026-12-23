@@ -1,4 +1,4 @@
-const CACHE_NAME = "mind-labyrinth-v13";
+const CACHE_NAME = "mind-labyrinth-v14";
 const ASSETS = [
   "./",
   "./index.html",
@@ -33,6 +33,26 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+
+  const isCode = /\.(html|js|css)$/.test(url.pathname) || url.pathname.endsWith("/");
+  if (isCode) {
+    // Network-first for HTML/JS/CSS so Safari never mixes old & new app versions!
+    event.respondWith(
+      fetch(event.request)
+        .then((res) => {
+          if (res && res.status === 200 && res.type === "basic") {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(event.request).then((cached) => {
       return (

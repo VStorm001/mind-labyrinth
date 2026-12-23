@@ -48,19 +48,19 @@
     <!-- 頂部狀態列 -->
     <section id="runTelemetry" class="telemetry-strip" aria-label="本局狀態">
       <div class="tel-cell">
-        <span class="tel-k">HP 餘裕</span>
+        <span class="tel-k">HP</span>
         <strong id="telHp" class="ef-num">40/40</strong>
       </div>
       <div class="tel-cell">
-        <span class="tel-k">FLOOR 層數</span>
-        <strong id="telFloor" class="ef-num">01/05</strong>
+        <span class="tel-k">層數</span>
+        <strong id="telFloor" class="ef-num">1/5</strong>
       </div>
       <div class="tel-cell">
-        <span class="tel-k">SEED 種子</span>
+        <span class="tel-k">種子</span>
         <strong id="telSeed" class="ef-num">MAZE</strong>
       </div>
       <div class="tel-cell">
-        <span class="tel-k">EVOLVED</span>
+        <span class="tel-k">進化</span>
         <strong id="telEvo" class="ef-num">0</strong>
       </div>
     </section>
@@ -106,29 +106,44 @@
     </div>
   </div>
 
+  <!-- 卡牌說明彈窗（點卡片角落 ? 檢視原理） -->
+  <div id="cardInfoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cardInfoTitle">
+    <div class="ef-modal">
+      <div class="modal-head">
+        <div>
+          <span id="cardInfoMeta" class="ef-eyebrow">// CARD INFO</span>
+          <h3 id="cardInfoTitle">卡牌說明</h3>
+        </div>
+        <button class="ef-close ef-cut-sm" type="button" data-close="cardInfoModal" aria-label="關閉">×</button>
+      </div>
+      <div id="cardInfoBody" class="card-info-body"></div>
+    </div>
+  </div>
+
   <!-- 歡迎覆蓋層（首次進入或無既有存檔時顯示） -->
   <div id="welcomeModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
     <div class="ef-modal welcome-card">
       <div class="ef-tri-strip" aria-hidden="true"><span></span><span></span><span></span></div>
       <div class="welcome-inner">
-        <span class="ef-eyebrow">// DECKBUILDING ROGUELIKE</span>
+        <span class="ef-eyebrow">PERMA 卡牌構築 Roguelike</span>
         <h2 id="welcomeTitle" class="welcome-title">
           心智迷宮
-          <span class="en-sub">MIND LABYRINTH │ PERMA</span>
+          <span class="en-sub">MIND LABYRINTH</span>
         </h2>
         <div class="hatch-band" aria-hidden="true"></div>
         <p class="welcome-desc">
-          回合制單人卡牌構築：把日常壓力具象化為 5 層迷宮與敵人。隨時切出畫面都會自動存檔，手機單手點選、電腦滑鼠拖曳皆順手。
+          <strong>點一下出牌，5 層打倒「死線風暴」。</strong><br />
+          進度自動存檔，隨時切出回來繼續。
         </p>
-        <ul class="welcome-list">
-          <li><span class="ef-tag">P</span> 抽牌、淨化負面狀態（反芻／分心／自我批判）</li>
-          <li><span class="ef-tag">E</span> 同回合連續出牌，疊加連段倍率</li>
-          <li><span class="ef-tag">R</span> 召喚夥伴協戰與互助事件抉擇</li>
-          <li><span class="ef-tag">M</span> 2 費常駐核心牌，改寫整場戰鬥規則</li>
-          <li><span class="ef-tag">A</span> 達標後永久進化的任務型卡牌</li>
-        </ul>
+        <div class="welcome-legend">
+          <span class="wl-chip kind-attack">⚔️ 攻擊</span>
+          <span class="wl-chip kind-skill">🛡️ 護盾／抽牌</span>
+          <span class="wl-chip kind-ally">🤝 夥伴協戰</span>
+          <span class="wl-chip kind-power">✨ 常駐強化</span>
+          <span class="wl-chip kind-quest">★ 任務進化</span>
+        </div>
         <div class="welcome-actions">
-          <button id="startRunBtn" class="ef-btn ef-btn-primary ef-btn-lg ef-cut-btn" type="button">進入迷宮</button>
+          <button id="startRunBtn" class="ef-btn ef-btn-primary ef-btn-lg ef-cut-btn" type="button">開始挑戰 →</button>
           <button id="resumeRunBtn" class="ef-btn ef-btn-lg ef-cut-btn hidden" type="button">繼續上次進度</button>
         </div>
       </div>

@@ -14,12 +14,16 @@
   const FB_VER = "10.14.1";
   const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const ROLE_ORDER = ["tank", "support", "vanguard", "tactician"];
+  const HEARTBEAT_MS = 15000;
+  const STALE_MS = 60000;
 
   let db = null;
   let sdkPromise = null;
   let roomRef = null;
   let activeCode = null;
   let activeListener = null;
+  let heartbeatTimer = null;
+  let visibilityBound = false;
   let lastRoom = null;
   let seenSupports = new Set();
   let seenLogs = new Set();
@@ -261,13 +265,54 @@
     return ROLE_ORDER.includes(r);
   }
 
+  function isPlayerActive(p) {
+    if (!p || p.online === false) return false;
+    if (typeof p.lastSeen === "number" && Date.now() - p.lastSeen > STALE_MS) return false;
+    return true;
+  }
+
+  function getActivePlayers(roomOverride) {
+    const r = roomOverride || lastRoom;
+    if (!r?.players) return [];
+    return Object.entries(r.players)
+      .filter(([, p]) => isPlayerActive(p))
+      .map(([pid, p]) => ({ id: pid, ...p }));
+  }
+
+  function sendHeartbeat() {
+    if (!activeCode || !db) return;
+    const myId = getPlayerId();
+    db.ref(`rooms/${activeCode}/players/${myId}`).update({
+      online: true,
+      lastSeen: serverNow()
+    }).catch(() => {});
+  }
+
+  function startHeartbeat() {
+    stopHeartbeat();
+    heartbeatTimer = setInterval(sendHeartbeat, HEARTBEAT_MS);
+    if (!visibilityBound && typeof document !== "undefined") {
+      visibilityBound = true;
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && activeCode && db) sendHeartbeat();
+      });
+    }
+  }
+
+  function stopHeartbeat() {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  }
+
   function getTakenRoles(roomOverride) {
     const r = roomOverride || lastRoom;
     const out = {};
     if (!r?.players) return out;
     const myId = getPlayerId();
     for (const [pid, p] of Object.entries(r.players)) {
-      if (pid === myId || p?.online === false) continue;
+      if (pid === myId || !isPlayerActive(p)) continue;
       if (p?.role && isValidRole(p.role)) {
         out[p.role] = { id: pid, name: p.name || "隊友" };
       }
@@ -280,7 +325,7 @@
     if (!r?.players) return [];
     const filled = new Set();
     for (const p of Object.values(r.players)) {
-      if (p?.online !== false && p?.role && isValidRole(p.role)) {
+      if (isPlayerActive(p) && p?.role && isValidRole(p.role)) {
         filled.add(p.role);
       }
     }
@@ -290,7 +335,7 @@
   function pickFirstFreeRole(preferred, existingPlayers, myId) {
     const taken = new Set();
     for (const [pid, p] of Object.entries(existingPlayers || {})) {
-      if (pid === myId || p?.online === false) continue;
+      if (pid === myId || !isPlayerActive(p)) continue;
       if (p?.role && isValidRole(p.role)) taken.add(p.role);
     }
     if (isValidRole(preferred) && !taken.has(preferred)) return preferred;
@@ -344,7 +389,12 @@
     const myId = getPlayerId();
     const role = isValidRole(roleId) ? roleId : "tank";
     const roleHp = ML.STARTER_DECKS?.[role]?.maxHp || 40;
-    const code = generateRoomCode();
+    let code = generateRoomCode();
+    for (let i = 0; i < 4; i++) {
+      const existsSnap = await db.ref(`rooms/${code}`).once("value");
+      if (!existsSnap.exists()) break;
+      code = generateRoomCode();
+    }
     seenSupports = new Set();
     seenLogs = new Set();
     lastRoundToken = 0;
@@ -361,11 +411,12 @@
     };
     await db.ref(`rooms/${code}`).set(initial);
     await registerPresence(code, nick, roleHp, roleHp, role);
-    await pushLog(`${nick}（${ML.STARTER_DECKS?.[role]?.shortName || role}）開啟了協力房間 ${code}`, code);
+    await pushLog(`${nick}（${ML.STARTER_DECKS?.[role]?.shortName || role}）開啟房間 ${code}`, code);
 
     activeCode = code;
     setSavedRoom(code);
     subscribeRoom(code);
+    startHeartbeat();
     return { ok: true, code, role, room: lastRoom };
   }
 
@@ -383,9 +434,9 @@
       return { ok: false, reason: `找不到房間 ${code}` };
     }
     const existingPlayers = room.players || {};
-    const onlineCount = Object.values(existingPlayers).filter(p => p.online !== false).length;
-    if (!existingPlayers[myId] && onlineCount >= 4) {
-      return { ok: false, reason: "此房間已滿（上限 4 人）" };
+    const activeCount = Object.values(existingPlayers).filter(p => isPlayerActive(p)).length;
+    if (!existingPlayers[myId] && activeCount >= 4) {
+      return { ok: false, reason: "房間已滿（上限 4 人）" };
     }
 
     const assignedRole = pickFirstFreeRole(preferredRole, existingPlayers, myId);
@@ -402,15 +453,38 @@
     advancingFromToken = -1;
 
     await registerPresence(code, nick, useHp, useMaxHp, assignedRole);
-    await pushLog(`${nick}（${ML.STARTER_DECKS?.[assignedRole]?.shortName || assignedRole}）加入了隊伍`, code);
+    await pushLog(`${nick}（${ML.STARTER_DECKS?.[assignedRole]?.shortName || assignedRole}）加入隊伍`, code);
 
     activeCode = code;
     setSavedRoom(code);
     subscribeRoom(code);
+    startHeartbeat();
     return { ok: true, code, role: assignedRole, room };
   }
 
+  async function kickPlayer(targetPid) {
+    if (!isActive() || !isHost() || !targetPid || targetPid === getPlayerId()) return false;
+    const targetName = lastRoom?.players?.[targetPid]?.name || "玩家";
+    try {
+      await db.ref(`rooms/${activeCode}/players/${targetPid}`).remove();
+      await pushLog(`房主已移除「${targetName}」`);
+      return true;
+    } catch {
+      try {
+        await db.ref(`rooms/${activeCode}/players/${targetPid}`).update({
+          online: false,
+          ready: false,
+          lastSeen: 0
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+
   async function leaveRoom() {
+    stopHeartbeat();
     if (!activeCode || !db) {
       activeCode = null;
       lastRoom = null;
@@ -422,12 +496,16 @@
     const code = activeCode;
     detachListener();
     try {
-      await db.ref(`rooms/${code}/players/${myId}`).update({
-        online: false,
-        ready: false,
-        lastSeen: serverNow()
-      });
-    } catch {}
+      await db.ref(`rooms/${code}/players/${myId}`).remove();
+    } catch {
+      try {
+        await db.ref(`rooms/${code}/players/${myId}`).update({
+          online: false,
+          ready: false,
+          lastSeen: serverNow()
+        });
+      } catch {}
+    }
     activeCode = null;
     lastRoom = null;
     lastRoundToken = 0;
@@ -457,12 +535,12 @@
     if (!lastRoom?.players) return [];
     const myId = getPlayerId();
     return Object.entries(lastRoom.players)
-      .filter(([pid]) => pid !== myId)
+      .filter(([pid, p]) => pid !== myId && isPlayerActive(p))
       .map(([pid, p]) => ({ id: pid, ...p }));
   }
 
   function getLowestHpTeammate() {
-    const mates = getTeammates().filter(m => m.online !== false);
+    const mates = getTeammates();
     if (!mates.length) return null;
     mates.sort((a, b) => (a.hp / (a.maxHp || 40)) - (b.hp / (b.maxHp || 40)));
     return mates[0];
@@ -573,7 +651,7 @@
   async function hostStartCombat(floorIdx, enemyDef, difficulty = "normal") {
     if (!isActive() || !isHost()) return;
     const players = lastRoom?.players || {};
-    const activeCount = Math.max(1, Object.values(players).filter(p => p.online !== false).length);
+    const activeCount = Math.max(1, Object.values(players).filter(p => isPlayerActive(p)).length);
     const diff = ML.DIFFICULTIES?.[difficulty] || ML.DIFFICULTIES?.normal || { id: "normal", name: "輕鬆", hpMult: 1, strBonus: 0 };
     const maxHp = scaleEnemyHp(enemyDef.maxHp, activeCount, diff.id);
     const startBlock = ML.Engine?.getEnemyStartBlock
@@ -663,8 +741,11 @@
     createRoom,
     joinRoom,
     leaveRoom,
+    kickPlayer,
     isActive,
     isHost,
+    isPlayerActive,
+    getActivePlayers,
     getRoom,
     getActiveCode,
     getTeammates,

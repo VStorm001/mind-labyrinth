@@ -24,8 +24,30 @@
   // Reward ("抽牌") transient UI state
   let rewardPickedIdx = [];
   let rewardPendingSwap = null; // { cardId, choiceIdx }
+  let isLaunchingCard = false;
+  let lastSeenEnemyHp = null;
   // Transient one-shot visual feedback consumed on next render
-  let fx = { enemyDmg: 0, playerDmg: 0, shieldGain: 0 };
+  function emptyFx() {
+    return {
+      enemyDmg: 0,
+      enemyBlockDmg: 0,
+      pierce: false,
+      heavy: false,
+      mateDmg: 0,
+      enemyLunge: false,
+      rageTriggered: false,
+      playerDmg: 0,
+      blockedAll: false,
+      shieldGain: 0,
+      healGain: 0,
+      cleansed: 0,
+      comboUp: 0,
+      mateSupport: "",
+      prevEnemyPct: null,
+      prevPlayerPct: null
+    };
+  }
+  let fx = emptyFx();
 
   const ICON_SOUND_ON = `<svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>`;
   const ICON_SOUND_OFF = `<svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></svg>`;
@@ -107,14 +129,14 @@
       saveRun();
       renderAll();
     }
-    toast("已結束教學關卡，進入正式冒險！");
+    toast("已結束教學");
   }
 
   function renderStarterPickerHtml(curId, takenRoles = {}) {
     const list = Object.values(ML.STARTER_DECKS || {});
     const isCoopLocked = takenRoles && Object.keys(takenRoles).length > 0;
     return `
-      <div class="starter-label">選擇職業起始牌組（8 張精簡起手，上限 10 張${isCoopLocked ? "・多人不可重複" : ""}）</div>
+      <div class="starter-label">選擇職業（上限 10 張${isCoopLocked ? "・不可重複" : ""}）</div>
       <div class="starter-grid">
         ${list.map(s => {
           const takenBy = takenRoles ? takenRoles[s.id] : null;
@@ -124,7 +146,7 @@
               <strong><span class="starter-badge ${s.id}">${escapeHtml(s.icon)}</span>${escapeHtml(s.name)}</strong>
               <span class="starter-tag">${escapeHtml(s.tag)}</span>
               <span class="starter-desc">${escapeHtml(s.desc)}</span>
-              ${locked ? `<span class="role-taken-tag">已由 ${escapeHtml(takenBy.name)} 選擇</span>` : ""}
+              ${locked ? `<span class="role-taken-tag">已選：${escapeHtml(takenBy.name)}</span>` : ""}
             </button>
           `;
         }).join("")}
@@ -233,35 +255,50 @@
     } catch { return null; }
   }
 
-  function sfx(kind) {
+  function sfx(kind, level = 0) {
     try {
-      if (navigator.vibrate && (kind === "play" || kind === "evolve" || kind === "win" || kind === "hit")) {
-        navigator.vibrate(kind === "evolve" ? [15, 25, 15] : 10);
+      if (navigator.vibrate) {
+        if (kind === "heavy" || kind === "rage") navigator.vibrate([18, 22, 18]);
+        else if (kind === "evolve" || kind === "win") navigator.vibrate([14, 20, 14]);
+        else if (kind === "hit") navigator.vibrate([26, 16, 12]);
+        else if (kind === "attack" || kind === "break") navigator.vibrate(14);
+        else if (kind === "play" || kind === "shield" || kind === "heal" || kind === "cleanse" || kind === "ally" || kind === "blocked") navigator.vibrate(9);
       }
     } catch {}
     const ctx = getAudio();
     if (!ctx) return;
-    const tone = (f, d, t = "triangle", g = 0.035, delay = 0) => {
+    const tone = (f, d, t = "triangle", g = 0.04, delay = 0, slideTo = null) => {
       try {
         const now = ctx.currentTime + delay;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = t;
         osc.frequency.setValueAtTime(f, now);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + d);
         gain.gain.setValueAtTime(0.0001, now);
         gain.gain.exponentialRampToValueAtTime(g, now + 0.008);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + d);
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start(now);
-        osc.stop(now + d + 0.02);
+        osc.stop(now + d + 0.025);
       } catch {}
     };
-    if (kind === "click") tone(300, 0.04, "triangle", 0.028);
-    else if (kind === "play") { tone(440, 0.06, "triangle", 0.04); tone(587, 0.08, "triangle", 0.035, 0.04); }
-    else if (kind === "hit") tone(190, 0.12, "square", 0.028);
-    else if (kind === "evolve") { tone(523, 0.09, "triangle", 0.04); tone(659, 0.1, "triangle", 0.04, 0.06); tone(784, 0.16, "triangle", 0.045, 0.12); }
-    else if (kind === "win") { tone(440, 0.1, "triangle", 0.04); tone(554, 0.1, "triangle", 0.04, 0.07); tone(659, 0.2, "triangle", 0.045, 0.14); }
+    const pitchBoost = Math.min(200, (level || 0) * 32);
+    if (kind === "click") tone(310, 0.04, "triangle", 0.028);
+    else if (kind === "play") { tone(440 + pitchBoost * 0.4, 0.06, "triangle", 0.04); tone(587 + pitchBoost * 0.5, 0.08, "triangle", 0.032, 0.04); }
+    else if (kind === "attack") { tone(260 + pitchBoost * 0.3, 0.09, "sawtooth", 0.032, 0, 120); tone(160, 0.08, "square", 0.022, 0.02, 70); }
+    else if (kind === "heavy") { tone(320 + pitchBoost * 0.3, 0.14, "sawtooth", 0.045, 0, 90); tone(120, 0.18, "square", 0.036, 0.03, 55); tone(660 + pitchBoost, 0.11, "triangle", 0.028, 0.04); }
+    else if (kind === "break") { tone(880, 0.07, "triangle", 0.045, 0, 340); tone(520, 0.11, "square", 0.025, 0.03, 180); }
+    else if (kind === "shield") { tone(340, 0.08, "sine", 0.04, 0, 480); tone(510, 0.12, "triangle", 0.035, 0.05); }
+    else if (kind === "heal") { tone(523, 0.1, "sine", 0.04); tone(659, 0.12, "sine", 0.04, 0.06); tone(784, 0.16, "sine", 0.035, 0.12); }
+    else if (kind === "cleanse") { tone(660, 0.08, "triangle", 0.038); tone(880, 0.13, "sine", 0.035, 0.05); }
+    else if (kind === "ally") { tone(392, 0.08, "triangle", 0.038); tone(523, 0.12, "triangle", 0.038, 0.06); }
+    else if (kind === "blocked") { tone(240, 0.08, "triangle", 0.045, 0, 360); }
+    else if (kind === "rage") { tone(140, 0.25, "sawtooth", 0.045, 0, 75); tone(210, 0.22, "square", 0.03, 0.08, 110); }
+    else if (kind === "hit") { tone(185, 0.13, "square", 0.036, 0, 95); }
+    else if (kind === "evolve") { tone(523, 0.09, "triangle", 0.042); tone(659, 0.1, "triangle", 0.042, 0.06); tone(784, 0.18, "triangle", 0.048, 0.12); }
+    else if (kind === "win") { tone(440, 0.1, "triangle", 0.042); tone(554, 0.1, "triangle", 0.042, 0.07); tone(659, 0.22, "triangle", 0.048, 0.14); }
     else if (kind === "lose") { tone(260, 0.16, "triangle", 0.04); tone(195, 0.24, "triangle", 0.04, 0.12); }
   }
 
@@ -269,11 +306,12 @@
     document.documentElement.setAttribute("data-theme", prefs.theme);
     document.documentElement.setAttribute("data-text", prefs.largeText ? "large" : "normal");
     document.getElementById("themeLabel").textContent = prefs.theme === "dark" ? "淺色" : "深色";
-    document.getElementById("soundBtn").innerHTML = prefs.soundOn ? ICON_SOUND_ON : ICON_SOUND_OFF;
+    const sBtn = document.getElementById("soundBtn");
+    if (sBtn) sBtn.innerHTML = `${prefs.soundOn ? ICON_SOUND_ON : ICON_SOUND_OFF}<span>${prefs.soundOn ? "音效：開" : "音效：關"}</span>`;
     const fontLbl = document.getElementById("fontLabel");
     if (fontLbl) fontLbl.textContent = prefs.largeText ? "標準" : "大字";
     const wFont = document.getElementById("welcomeFontBtn");
-    if (wFont) wFont.textContent = prefs.largeText ? "字體：大字（點此切回標準）" : "字體：標準（點此切換大字）";
+    if (wFont) wFont.textContent = prefs.largeText ? "大字" : "標準字";
   }
 
   function toggleLargeText() {
@@ -281,7 +319,7 @@
     savePrefs();
     applyTheme();
     sfx("click");
-    toast(prefs.largeText ? "已切換為大字體版本" : "已切回標準字體");
+    toast(prefs.largeText ? "已切換大字" : "已切換標準字");
   }
 
   function renderTelemetry() {
@@ -506,7 +544,7 @@
         <div class="plate-head">
           <div>
             <span class="ef-eyebrow">第 ${run.floor + 1} 層 / 共 5 層</span>
-            <h2>點發光的關卡開始</h2>
+            <h2>選擇關卡</h2>
           </div>
           <span class="ef-tag ef-tag-active">種子 ${escapeHtml(run.seed)}</span>
         </div>
@@ -624,9 +662,9 @@
       if (autoNow) {
         coopReady = true;
         pendingReadySync = true;
-        toast(`已幫 ${target.name} 回血！能量耗盡，已自動準備`);
+        toast(`已補 ${target.name}，自動準備`);
       } else {
-        toast(`已幫 ${target.name} 回復 HP +5 與護盾 +3！`, "win");
+        toast(`已補 ${target.name} +5 HP、盾 +3`, "win");
       }
       saveRun();
       Coop.syncPlayer({
@@ -637,6 +675,15 @@
         ready: coopReady
       }).finally(() => { pendingReadySync = false; });
       renderAll();
+    });
+    document.querySelectorAll("[data-kick]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const pid = btn.dataset.kick;
+        if (!pid) return;
+        await Coop.kickPlayer(pid);
+        sfx("click");
+        renderAll();
+      });
     });
   }
 
@@ -694,33 +741,33 @@
     const mates = Coop.getTeammates();
     const myReady = coopReady;
     const isHost = Coop.isHost();
-    const hasOnlineMate = mates.some(m => m.online !== false);
+    const hasOnlineMate = mates.length > 0;
     const canQuickHeal = run.screen === "combat" && hasOnlineMate && !myReady && (run.combat?.energy || 0) >= 1;
     const chips = mates.map(m => {
-      const onlineCls = m.online === false ? "offline" : "";
-      const lowCls = m.online !== false && (m.hp / (m.maxHp || 40)) < 0.5 ? "low-hp" : "";
-      const readyBadge = m.ready ? "已就緒" : (m.online === false ? "離線" : "出牌中");
-      return `<span class="coop-mate ${onlineCls} ${lowCls}">
-        <span class="coop-dot ${m.online === false ? "" : "on"}"></span>
+      const lowCls = (m.hp / (m.maxHp || 40)) < 0.5 ? "low-hp" : "";
+      const readyBadge = m.ready ? "就緒" : "出牌中";
+      return `<span class="coop-mate ${lowCls}">
+        <span class="coop-dot on"></span>
         ${m.role ? `<span class="role-badge-mini">${escapeHtml(roleShortName(m.role))}</span>` : ""}
         <strong>${escapeHtml(m.name)}</strong>
         <span class="ef-num">HP ${m.hp}/${m.maxHp}</span>
         <span>盾 ${m.block || 0}</span>
         <span class="coop-state ${m.ready ? "ready" : ""}">${readyBadge}</span>
+        ${isHost ? `<button type="button" class="coop-mate-kick" data-kick="${escapeHtml(m.id)}" title="移除異常玩家">×</button>` : ""}
       </span>`;
     }).join("");
     const needEnterBtn = room?.status === "combat" && run?.screen !== "combat";
     return `
       <div class="coop-strip">
         <div class="coop-head-row">
-          <span class="coop-room-tag">協力房 <strong>${escapeHtml(code)}</strong>${isHost ? "（房主）" : ""}</span>
-          <span class="coop-state ${myReady ? "ready" : ""}">${myReady ? "你已準備結束回合" : "同時出牌中"}</span>
-          ${needEnterBtn ? `<button id="coopEnterCombatBtn" class="coop-mini-btn" type="button">進入目前戰鬥</button>` : ""}
-          ${run.screen === "combat" && hasOnlineMate ? `<button id="coopHealBtn" class="coop-mini-btn heal-btn" type="button" ${canQuickHeal ? "" : "disabled"} title="花 1 能量幫血量最低的隊友回復 5 HP 與護盾 3">補隊友 +5 HP（1 費）</button>` : ""}
+          <span class="coop-room-tag">房號 <strong>${escapeHtml(code)}</strong>${isHost ? "（房主）" : ""}</span>
+          <span class="coop-state ${myReady ? "ready" : ""}">${myReady ? "已就緒" : "出牌中"}</span>
+          ${needEnterBtn ? `<button id="coopEnterCombatBtn" class="coop-mini-btn" type="button">進入戰鬥</button>` : ""}
+          ${run.screen === "combat" && hasOnlineMate ? `<button id="coopHealBtn" class="coop-mini-btn heal-btn" type="button" ${canQuickHeal ? "" : "disabled"} title="花 1 能量幫低血隊友 +5 HP、盾 +3">補隊友（1 費）</button>` : ""}
           ${myReady && run.screen === "combat" ? `<button id="coopUnreadyBtn" class="coop-mini-btn" type="button">取消準備</button>` : ""}
-          ${isHost && run.screen === "combat" ? `<button id="coopForceBtn" class="coop-mini-btn" type="button" title="若隊友斷線可強制結算">強制結算</button>` : ""}
+          ${isHost && run.screen === "combat" ? `<button id="coopForceBtn" class="coop-mini-btn" type="button" title="強制結算本回合">強制結算</button>` : ""}
         </div>
-        <div class="coop-mates">${chips || `<span class="muted-text">等待隊友加入房間 ${escapeHtml(code)}…</span>`}</div>
+        <div class="coop-mates">${chips || `<span class="muted-text">等待隊友加入 ${escapeHtml(code)}…</span>`}</div>
         ${coopLastLog ? `<div class="coop-log-line">${escapeHtml(coopLastLog)}</div>` : ""}
       </div>
     `;
@@ -735,7 +782,9 @@
     if (active) {
       const code = Coop.getActiveCode();
       const room = Coop.getRoom();
-      const players = Object.entries(room?.players || {}).map(([pid, p]) => ({ id: pid, ...p }));
+      const myId = Coop.getPlayerId();
+      const allPlayers = Object.entries(room?.players || {}).map(([pid, p]) => ({ id: pid, ...p, _active: Coop.isPlayerActive(p) }));
+      const activeCount = allPlayers.filter(p => p._active).length;
       const shareUrl = Coop.getShareUrl(code);
       const isHost = Coop.isHost();
       const isCombatLive = room?.status === "combat" && room?.combat;
@@ -744,31 +793,32 @@
         ? (isCombatLive
           ? `<div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button id="coopStartRunBtn" class="ef-btn" type="button">重開本戰</button>
-              <button id="coopResumeBattleBtn" class="ef-btn ef-btn-primary" type="button">回到目前戰鬥 →</button>
+              <button id="coopResumeBattleBtn" class="ef-btn ef-btn-primary" type="button">回到戰鬥 →</button>
             </div>`
-          : `<button id="coopStartRunBtn" class="ef-btn ef-btn-primary ef-btn-lg" type="button">開始協力迷宮（${players.filter(p => p.online !== false).length} 人）→</button>`)
+          : `<button id="coopStartRunBtn" class="ef-btn ef-btn-primary ef-btn-lg" type="button">開始（${activeCount} 人）→</button>`)
         : (isCombatLive
-          ? `<button id="coopResumeBattleBtn" class="ef-btn ef-btn-primary" type="button">加入目前戰鬥 →</button>`
-          : `<p class="muted-text">等待房主按下「開始協力迷宮」…</p>`);
+          ? `<button id="coopResumeBattleBtn" class="ef-btn ef-btn-primary" type="button">加入戰鬥 →</button>`
+          : `<p class="muted-text">等待房主開始…</p>`);
       body.innerHTML = `
         <div class="coop-room-card">
           <div>
-            <span class="ef-eyebrow">房間代碼（上限 4 人）</span>
+            <span class="ef-eyebrow">房號（2–4 人）</span>
             <div class="coop-code-big ef-num">${escapeHtml(code)}</div>
           </div>
-          <button id="coopCopyLinkBtn" class="ef-btn" type="button">複製邀請連結</button>
+          <button id="coopCopyLinkBtn" class="ef-btn" type="button">複製連結</button>
         </div>
         <div class="coop-share-url"><code>${escapeHtml(shareUrl)}</code></div>
         ${renderDifficultyPicker(curDiff, !isHost)}
         <div id="coopStarterPicker" class="starter-wrap"></div>
         <div class="coop-player-list">
-          ${players.map(p => `
+          ${allPlayers.map(p => `
             <div class="coop-player-row">
-              <span class="coop-dot ${p.online === false ? "" : "on"}"></span>
+              <span class="coop-dot ${p._active ? "on" : ""}"></span>
               ${p.role ? `<span class="role-badge-mini">${escapeHtml(roleShortName(p.role))}</span>` : ""}
               <strong>${escapeHtml(p.name)}</strong>
               <span class="ef-tag">${p.id === room?.hostId ? "房主" : "隊員"}</span>
-              <span class="muted-text" style="margin-left:auto;">${p.online === false ? "離線" : "在線"}</span>
+              <span class="muted-text" style="margin-left:auto;">${p._active ? "在線" : "逾時／離線"}</span>
+              ${isHost && p.id !== myId ? `<button type="button" class="coop-kick-btn" data-modal-kick="${escapeHtml(p.id)}">移除</button>` : ""}
             </div>
           `).join("")}
         </div>
@@ -777,6 +827,13 @@
           ${hostHint}
         </div>
       `;
+      body.querySelectorAll("[data-modal-kick]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          await Coop.kickPlayer(btn.dataset.modalKick);
+          sfx("click");
+          renderCoopModal();
+        });
+      });
       document.getElementById("coopCopyLinkBtn")?.addEventListener("click", () => {
         try {
           navigator.clipboard.writeText(shareUrl);
@@ -825,21 +882,20 @@
     const nick = Coop.getSavedNick() || Coop.defaultNick();
     const joinVal = prefillRoomCode || Coop.getSavedRoom() || "";
     body.innerHTML = `
-      <p class="muted-text">2～4 人同時出牌打共用血量的敵人！「開口求助」會真的送護盾與淨化給隊友，「積極回應」能呼應 15 秒內剛出牌的隊友。</p>
+      <p class="muted-text">2～4 人共用敵血同時出牌，可互送護盾與回血。</p>
       ${configured ? `
         <div class="form-row">
-          <label for="coopNickInput">你的暱稱（顯示給隊友）</label>
-          <input id="coopNickInput" type="text" maxlength="16" value="${escapeHtml(nick)}" placeholder="例如：小明" />
+          <label for="coopNickInput">暱稱</label>
+          <input id="coopNickInput" type="text" maxlength="16" value="${escapeHtml(nick)}" placeholder="你的名字" />
         </div>
         <div class="coop-actions-grid">
           <div class="coop-box">
-            <strong>開啟新房間</strong>
-            <p class="muted-text">產生 4 碼房號與連結邀朋友加入。</p>
-            <button id="coopCreateBtn" class="ef-btn ef-btn-primary" type="button">建立 4 碼房間</button>
+            <strong>開房</strong>
+            <button id="coopCreateBtn" class="ef-btn ef-btn-primary" type="button">建立房間</button>
           </div>
           <div class="coop-box">
-            <strong>加入隊友房間</strong>
-            <input id="coopCodeInput" type="text" maxlength="4" value="${escapeHtml(joinVal)}" placeholder="輸入 4 碼房號" style="text-transform:uppercase;" />
+            <strong>加入</strong>
+            <input id="coopCodeInput" type="text" maxlength="4" value="${escapeHtml(joinVal)}" placeholder="房號" style="text-transform:uppercase;" />
             <button id="coopJoinBtn" class="ef-btn" type="button">加入房間</button>
           </div>
         </div>
@@ -978,8 +1034,14 @@
           renderAll();
         };
 
-        // Case A: Live enemy HP hits 0 while still in combat
+        // Case A: Live enemy HP hits 0 while still in combat (also flash teammate damage!)
         if (run && run.screen === "combat" && run.combat && room.combat && room.combat.enemyId === run.combat.enemyId) {
+          const prevHpLocal = lastSeenEnemyHp ?? run.combat.enemyHp;
+          if (room.combat.enemyHp < prevHpLocal && fx.enemyDmg === 0) {
+            fx.mateDmg = prevHpLocal - room.combat.enemyHp;
+            fx.prevEnemyPct = Math.round((prevHpLocal / (room.combat.enemyMaxHp || 1)) * 100);
+          }
+          lastSeenEnemyHp = room.combat.enemyHp;
           run.combat.enemyHp = room.combat.enemyHp;
           run.combat.enemyMaxHp = room.combat.enemyMaxHp;
           if (typeof room.combat.enemyBlock === "number") {
@@ -998,19 +1060,19 @@
           enterBetweenFloorPrep();
           return;
         }
-        // Auto-advance round when host sees all online players ready in combat
+        // Auto-advance round when host sees all ACTIVE (non-stale!) players ready in combat
         if (Coop.isHost() && run && run.screen === "combat" && run.combat && room.status === "combat") {
-          const onlinePlayers = Object.values(room.players || {}).filter(p => p.online !== false);
-          if (onlinePlayers.length > 0 && onlinePlayers.every(p => p.ready)) {
+          const activePlayers = Coop.getActivePlayers(room);
+          if (activePlayers.length > 0 && activePlayers.every(p => p.ready)) {
             const eDef = ML.ENEMIES[room.combat.enemyId];
             const nextBlk = Engine.getEnemyStartBlock(eDef, room.combat.enemyHp, room.combat.enemyMaxHp);
             Coop.hostAdvanceRound((room.combat.intentIdx || 0) + 1, (room.turn || 1) + 1, nextBlk);
           }
         }
-        // Auto-start next floor combat when host sees all online players finished post-combat prep & event
+        // Auto-start next floor combat when host sees all ACTIVE players finished post-combat prep & event
         if (Coop.isHost() && (room.status === "prep" || room.status === "event")) {
-          const onlinePlayers = Object.values(room.players || {}).filter(p => p.online !== false);
-          if (onlinePlayers.length > 0 && onlinePlayers.every(p => p.ready) && (room.floor || 0) < 5) {
+          const activePlayers = Coop.getActivePlayers(room);
+          if (activePlayers.length > 0 && activePlayers.every(p => p.ready) && (room.floor || 0) < 5) {
             const tmpRun = run || Engine.createRun(room.seed || Engine.randomSeedString(), selectedStarter);
             const floorNodes = tmpRun.floors[room.floor] || [];
             const combatNode = floorNodes.find(n => n.type === "combat" || n.type === "boss") || tmpRun.floors[4][0];
@@ -1026,32 +1088,40 @@
       onRoundAdvance: (room) => {
         if (!run || run.screen !== "combat" || !run.combat) return;
         coopReady = false;
+        const prevPlayerPct = Math.round((run.hp / (run.maxHp || 1)) * 100);
         const beforeEnemy = run.combat.enemyHp;
+        const prevIntent = Engine.getEnemyIntent(run.combat);
         const res = Engine.endTurn(run);
         if (run.combat && beforeEnemy > run.combat.enemyHp) {
           Coop.dealEnemyDamage(beforeEnemy - run.combat.enemyHp);
         }
         if (room.combat && run.combat) {
           run.combat.enemyHp = room.combat.enemyHp;
+          lastSeenEnemyHp = room.combat.enemyHp;
           if (typeof room.combat.enemyBlock === "number") {
             run.combat.enemyBlock = room.combat.enemyBlock;
           }
           run.combat.intentIdx = room.combat.intentIdx || run.combat.intentIdx;
         }
-        fx = { enemyDmg: 0, playerDmg: res.hpLost || 0, shieldGain: 0 };
+        fx = emptyFx();
+        fx.enemyLunge = true;
+        fx.playerDmg = res.hpLost || 0;
+        fx.blockedAll = Boolean(prevIntent.totalDmg > 0 && (res.hpLost || 0) === 0);
+        fx.prevPlayerPct = prevPlayerPct;
         if (res.defeated) {
           if (Coop?.isActive()) {
-            // Keep downed player inside combat so teammates can heal & revive them!
             run.screen = "combat";
             coopReady = true;
-            toast("你已倒下！等待隊友幫你回血救起…", "hit");
+            toast("已倒下，等隊友回血救起", "hit");
             sfx("lose");
           } else {
             sfx("lose");
-            toast("你的 HP 歸零了！", "hit");
+            toast("HP 歸零", "hit");
           }
         } else if (res.hpLost > 0) {
           sfx("hit");
+        } else if (fx.blockedAll) {
+          sfx("blocked");
         } else {
           sfx("click");
         }
@@ -1065,9 +1135,14 @@
         const note = Engine.applySupportBuff(run, sup.kind, sup.amount);
         if (note) {
           if (wasDown && run.hp > 0) coopReady = false;
-          coopLastLog = `${sup.fromName} 支援了你：${note}`;
+          fx = emptyFx();
+          fx.mateSupport = `${sup.fromName} ${note}`;
+          if (sup.kind === "heal") fx.healGain = sup.amount || 4;
+          else if (sup.kind === "cleanse") fx.cleansed = sup.amount || 1;
+          else if (sup.kind === "shield" || sup.kind === "team_shield" || sup.kind === "acr") fx.shieldGain = sup.amount || 4;
+          coopLastLog = `${sup.fromName} 支援：${note}`;
           toast(coopLastLog, "evo");
-          sfx("evolve");
+          sfx(sup.kind === "heal" ? "heal" : sup.kind === "cleanse" ? "cleanse" : "shield");
           saveRun();
           Coop.syncPlayer({ hp: run.hp, maxHp: run.maxHp, block: run.combat?.block || 0, combo: run.combat?.combo || 0, ready: coopReady });
           renderAll();
@@ -1172,14 +1247,60 @@
     const handFull = c.hand.length >= handLimit;
 
     const curFx = fx;
-    fx = { enemyDmg: 0, playerDmg: 0, shieldGain: 0 };
+    fx = emptyFx();
+    lastSeenEnemyHp = c.enemyHp;
+
+    const enemyCls = [
+      "enemy-panel",
+      curFx.heavy ? "heavy-shake hit-heavy" : (curFx.enemyDmg > 0 || curFx.mateDmg > 0 ? "hit-shake hit-flash" : ""),
+      curFx.enemyLunge ? "enemy-lunge" : "",
+      curFx.rageTriggered ? "rage-flash" : ""
+    ].filter(Boolean).join(" ");
+
+    const playerCls = [
+      "player-hud",
+      curFx.playerDmg > 0 ? "hurt-flash" : (curFx.healGain > 0 ? "heal-glow" : (curFx.cleansed > 0 ? "cleanse-glow" : (curFx.shieldGain > 0 ? "shield-glow" : "")))
+    ].filter(Boolean).join(" ");
+
+    const enemyVfx = (curFx.enemyDmg > 0 || curFx.enemyBlockDmg > 0)
+      ? `<div class="vfx-overlay" aria-hidden="true">${
+          curFx.enemyBlockDmg > 0 && curFx.enemyDmg === 0
+            ? `<div class="vfx-ring break"></div>`
+            : `<svg class="vfx-slash" viewBox="0 0 120 120" fill="none"><path d="M18 102 L102 18" stroke="${curFx.pierce ? "#fbbf24" : "#ffffff"}" stroke-width="${curFx.heavy ? 12 : 8}" stroke-linecap="round"/><path d="M32 104 L108 32" stroke="${curFx.pierce ? "#f59e0b" : "#ef4444"}" stroke-width="5" stroke-linecap="round"/></svg>`
+        }</div>`
+      : "";
+
+    const playerVfx = (curFx.healGain > 0 || curFx.cleansed > 0 || curFx.blockedAll)
+      ? `<div class="vfx-overlay" aria-hidden="true"><div class="vfx-ring ${curFx.healGain > 0 ? "heal" : (curFx.cleansed > 0 ? "cleanse" : "")}"></div></div>`
+      : "";
+
+    const enemyPops = [
+      curFx.rageTriggered ? `<span class="float-pop rage">狂暴階段</span>` : "",
+      curFx.enemyBlockDmg > 0 ? `<span class="float-pop blkbrk">破盾 −${curFx.enemyBlockDmg}</span>` : "",
+      curFx.enemyDmg > 0 ? `<span class="float-pop ${curFx.pierce ? "pierce" : "dmg"}">${curFx.pierce ? "穿透 " : ""}−${curFx.enemyDmg}</span>` : "",
+      curFx.mateDmg > 0 ? `<span class="float-pop mate">隊友 −${curFx.mateDmg}</span>` : ""
+    ].filter(Boolean).join("");
+
+    const playerPops = [
+      curFx.blockedAll ? `<span class="float-pop blocked">全擋</span>` : "",
+      curFx.playerDmg > 0 ? `<span class="float-pop self">−${curFx.playerDmg}</span>` : "",
+      curFx.healGain > 0 ? `<span class="float-pop heal">HP +${curFx.healGain}</span>` : "",
+      curFx.shieldGain > 0 ? `<span class="float-pop shield">盾 +${curFx.shieldGain}</span>` : "",
+      curFx.cleansed > 0 ? `<span class="float-pop cleanse">淨化 ${curFx.cleansed}</span>` : "",
+      curFx.comboUp >= 2 ? `<span class="float-pop combo">連段 ×${curFx.comboUp}</span>` : "",
+      curFx.mateSupport ? `<span class="float-pop mate">${escapeHtml(curFx.mateSupport)}</span>` : ""
+    ].filter(Boolean).join("");
+
+    const enemyGhostStart = curFx.prevEnemyPct !== null && curFx.prevEnemyPct > enemyHpPct ? curFx.prevEnemyPct : enemyHpPct;
+    const playerGhostStart = curFx.prevPlayerPct !== null && curFx.prevPlayerPct > playerHpPct ? curFx.prevPlayerPct : playerHpPct;
 
     root.innerHTML = `
       <div class="arena">
         ${renderCoopBar()}
         <!-- 上半部：敵方戰場（電腦拖曳放開出牌區） -->
-        <div class="enemy-panel ${curFx.enemyDmg > 0 ? "hit-shake" : ""}" id="enemyDropZone">
-          <div class="drop-hint" aria-hidden="true">放開即可打出</div>
+        <div class="${enemyCls}" id="enemyDropZone">
+          <div class="drop-hint" aria-hidden="true">放開出牌</div>
+          ${enemyVfx}
           <div class="enemy-stage-art">
             ${ENEMY_ART[c.enemyId] || ENEMY_ART.rumination}
           </div>
@@ -1199,28 +1320,28 @@
             <p class="enemy-desc">${escapeHtml(eDef.desc)}</p>
             <div class="hp-bar-wrap">
               <span class="hp-k">敵 HP</span>
-              <div class="hp-track"><div class="hp-fill enemy-fill" style="width:${enemyHpPct}%"></div></div>
+              <div class="hp-track"><div class="hp-ghost" data-ghost="${enemyHpPct}" style="width:${enemyGhostStart}%"></div><div class="hp-fill enemy-fill" style="width:${enemyHpPct}%"></div></div>
               <span class="hp-text">${c.enemyHp}/${c.enemyMaxHp}</span>
               ${c.enemyBlock > 0 ? `<span class="enemy-shield-pill">敵盾 ${c.enemyBlock}</span>` : ""}
             </div>
           </div>
-          ${curFx.enemyDmg > 0 ? `<span class="float-badge float-dmg">−${curFx.enemyDmg}</span>` : ""}
+          ${enemyPops ? `<div class="float-stack">${enemyPops}</div>` : ""}
         </div>
 
         <!-- 玩家狀態（HP + 護盾 + 能量格 + 夥伴/負面/連段） -->
-        <div class="player-hud ${curFx.playerDmg > 0 ? "hit-shake" : ""}">
+        <div class="${playerCls}">
+          ${playerVfx}
           <div class="player-hp-row">
             <span class="hp-k">我 HP</span>
-            <div class="hp-track"><div class="hp-fill player-fill" style="width:${playerHpPct}%"></div></div>
+            <div class="hp-track"><div class="hp-ghost" data-ghost="${playerHpPct}" style="width:${playerGhostStart}%"></div><div class="hp-fill player-fill" style="width:${playerHpPct}%"></div></div>
             <span class="hp-text">${run.hp}/${run.maxHp}</span>
             <span class="shield-pill ${curFx.shieldGain > 0 ? "shield-pulse" : ""}">護盾 ${c.block}</span>
             <span class="hand-limit-pill ${handFull ? "full" : ""}">手牌 ${c.hand.length}/${handLimit}</span>
-            ${curFx.playerDmg > 0 ? `<span class="float-badge float-self">−${curFx.playerDmg}</span>` : ""}
-            ${curFx.shieldGain > 0 ? `<span class="float-badge float-shield">+${curFx.shieldGain}</span>` : ""}
           </div>
+          ${playerPops ? `<div class="float-stack">${playerPops}</div>` : ""}
           <div class="p-badges">
             <span class="energy-pill" aria-label="能量 ${c.energy}/${maxEnergy}">能量 <span class="e-pips">${energyPips}</span> <strong>${c.energy}</strong></span>
-            ${c.combo >= 1 ? `<span class="stat-chip ${c.combo >= 2 ? "signal" : ""}">連段 ${c.combo}</span>` : ""}
+            ${c.combo >= 1 ? `<span class="stat-chip ${c.combo >= 2 ? "signal" : ""} ${curFx.comboUp >= 2 ? "combo-pop" : ""}">連段 ${c.combo}</span>` : ""}
             ${c.ally ? `<span class="stat-chip kind-chip-ally">夥伴 ${escapeHtml(c.ally.name)}（${c.ally.turns} 回合）</span>` : ""}
             ${debuffChips}
             ${powerChips}
@@ -1266,20 +1387,40 @@
       </div>
     `;
 
-    // Single-tap / single-click play immediately
+    // Animate delayed ghost HP bars smoothly after paint
+    if (enemyGhostStart > enemyHpPct || playerGhostStart > playerHpPct) {
+      requestAnimationFrame(() => {
+        root.querySelectorAll(".hp-ghost[data-ghost]").forEach(el => {
+          el.style.width = `${el.dataset.ghost}%`;
+        });
+      });
+    }
+
+    // Single-tap / single-click play with crisp launch animation
     root.querySelectorAll("[data-uid]").forEach(btn => {
       const uid = btn.dataset.uid;
       btn.addEventListener("click", (e) => {
         if (e.target.closest("[data-info]")) return;
+        if (isLaunchingCard) return;
         const inst = run.combat?.hand.find(x => x.uid === uid);
         if (!inst) return;
         const def = ML.CARDS[inst.id];
         if (run.combat.energy < def.cost) {
-          toast("能量不足，按「結束回合」補滿能量。");
+          toast("能量不足，按「結束回合」");
           sfx("hit");
           return;
         }
-        executePlay(uid);
+        const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+        if (reduce) {
+          executePlay(uid);
+          return;
+        }
+        isLaunchingCard = true;
+        btn.classList.add("card-launching");
+        setTimeout(() => {
+          isLaunchingCard = false;
+          executePlay(uid);
+        }, 145);
       });
 
       btn.addEventListener("dragstart", (e) => {
@@ -1344,6 +1485,13 @@
     const prevInst = run.combat?.hand.find(x => x.uid === uid);
     const prevDef = prevInst ? ML.CARDS[prevInst.id] : null;
     const prevEnemyHp = run.combat?.enemyHp || 0;
+    const prevEnemyMaxHp = run.combat?.enemyMaxHp || 1;
+    const prevEnemyId = run.combat?.enemyId;
+    const prevWasBossNormal = Boolean(prevEnemyId && ML.ENEMIES[prevEnemyId]?.isBoss && prevEnemyHp >= prevEnemyMaxHp * 0.5);
+    const prevPlayerPct = Math.round((run.hp / (run.maxHp || 1)) * 100);
+    const prevEnemyPct = Math.round((prevEnemyHp / prevEnemyMaxHp) * 100);
+    const prevCombo = run.combat?.combo || 0;
+    const prevDebSum = run.combat ? (run.combat.debuffs.ruminate + run.combat.debuffs.distract + run.combat.debuffs.critic) : 0;
     const res = Engine.playCard(run, uid);
     if (!res.ok) {
       toast(res.reason || "無法打出此牌");
@@ -1437,11 +1585,27 @@
       }).finally(() => { pendingReadySync = false; });
     }
 
-    fx = {
-      enemyDmg: res.enemyHpDelta || 0,
-      playerDmg: res.hpDelta < 0 ? Math.abs(res.hpDelta) : 0,
-      shieldGain: res.blockDelta > 0 ? res.blockDelta : 0
-    };
+    const curCombo = run.combat?.combo || 0;
+    const curDebSum = run.combat ? (run.combat.debuffs.ruminate + run.combat.debuffs.distract + run.combat.debuffs.critic) : 0;
+    const cleansedCnt = Math.max(0, prevDebSum - curDebSum);
+    const isPierceHit = Boolean(res.enemyHpDelta > 0 && (prevCombo >= 3 || ["t_counter", "r_boundary", "v_pierce"].includes(prevDef?.id)));
+    const isRageNow = Boolean(prevWasBossNormal && run.combat && run.combat.enemyHp > 0 && run.combat.enemyHp < prevEnemyMaxHp * 0.5);
+    const isHeavy = Boolean(res.enemyHpDelta >= 10 || isPierceHit);
+
+    fx = emptyFx();
+    fx.enemyDmg = res.enemyHpDelta || 0;
+    fx.enemyBlockDmg = res.enemyBlockDelta || 0;
+    fx.pierce = isPierceHit;
+    fx.heavy = isHeavy;
+    fx.rageTriggered = isRageNow;
+    fx.playerDmg = res.hpDelta < 0 ? Math.abs(res.hpDelta) : 0;
+    fx.healGain = res.hpDelta > 0 ? res.hpDelta : 0;
+    fx.shieldGain = res.blockDelta > 0 ? res.blockDelta : 0;
+    fx.cleansed = cleansedCnt;
+    fx.comboUp = curCombo > prevCombo ? curCombo : 0;
+    fx.prevEnemyPct = prevEnemyPct;
+    fx.prevPlayerPct = prevPlayerPct;
+
     // Auto-advance unified tutorial guidance based on actual player actions!
     if (run.isTutorial && tutStep >= 0) {
       if (tutStep === 0 && (prevDef?.id === "p_attr" || prevDef?.id === "p_breathe")) {
@@ -1454,18 +1618,35 @@
     }
 
     if (res.evolved && res.evolved.length) {
-      sfx("evolve");
+      sfx("evolve", curCombo);
       toast(`卡牌進化：${res.evolved[0]}`, "evo");
     } else if (res.combatWon) {
       rewardPickedIdx = [];
       rewardPendingSwap = null;
       sfx("win");
-      toast(run.isTutorial ? "教學關卡完成！" : (run.screen === "victory" ? "恭喜通關！" : "突破成功！戰後整備 3 選 1"), "win");
+      toast(run.isTutorial ? "教學完成" : (run.screen === "victory" ? "恭喜通關" : "突破成功"), "win");
+    } else if (isRageNow) {
+      sfx("rage");
+      toast("死線風暴進入狂暴階段", "hit");
     } else if (didAutoReady) {
-      sfx("play");
-      toast("能量已耗盡，已自動進入準備！");
+      sfx(isHeavy ? "heavy" : "play", curCombo);
+      toast("能量已用完，自動準備");
+    } else if (res.enemyBlockDelta > 0 && res.enemyHpDelta === 0) {
+      sfx("break", curCombo);
+    } else if (isHeavy) {
+      sfx("heavy", curCombo);
+    } else if (res.enemyHpDelta > 0) {
+      sfx("attack", curCombo);
+    } else if (cleansedCnt > 0) {
+      sfx("cleanse", curCombo);
+    } else if (res.hpDelta > 0) {
+      sfx("heal", curCombo);
+    } else if (prevDef?.type === "ally") {
+      sfx("ally", curCombo);
+    } else if (res.blockDelta > 0) {
+      sfx("shield", curCombo);
     } else {
-      sfx("play");
+      sfx("play", curCombo);
     }
     saveRun();
     renderAll();
@@ -1488,15 +1669,23 @@
       renderAll();
       return;
     }
+    const prevPlayerPct = Math.round((run.hp / (run.maxHp || 1)) * 100);
+    const prevIntent = run.combat ? Engine.getEnemyIntent(run.combat) : { totalDmg: 0 };
     const res = Engine.endTurn(run);
-    fx = { enemyDmg: 0, playerDmg: res.hpLost || 0, shieldGain: 0 };
+    fx = emptyFx();
+    fx.enemyLunge = true;
+    fx.playerDmg = res.hpLost || 0;
+    fx.blockedAll = Boolean(prevIntent.totalDmg > 0 && (res.hpLost || 0) === 0);
+    fx.prevPlayerPct = prevPlayerPct;
     if (res.won) {
       sfx("win");
-      toast("夥伴協戰擊破敵人！", "win");
+      toast("夥伴擊破敵人", "win");
     } else if (res.defeated) {
       sfx("lose");
     } else if (res.hpLost > 0) {
       sfx("hit");
+    } else if (fx.blockedAll) {
+      sfx("blocked");
     } else {
       sfx("click");
     }
@@ -1539,8 +1728,8 @@
         ${renderCoopBar()}
         <div class="plate-head">
           <div>
-            <span class="ef-eyebrow">第 ${run.floor} 層突破成功</span>
-            <h2>戰後整備（3 選 1）</h2>
+            <span class="ef-eyebrow">第 ${run.floor} 層突破</span>
+            <h2>戰後整備</h2>
           </div>
           <span class="ef-tag ef-tag-active">HP ${run.hp}/${run.maxHp} · 牌庫 ${run.deck.length}/${deckLimit}</span>
         </div>
@@ -1623,8 +1812,8 @@
         ${renderCoopBar()}
         <div class="plate-head">
           <div>
-            <span class="ef-eyebrow">戰後整備 ・ 抽牌</span>
-            <h2>抽 3 張候選，最多選 2 張</h2>
+            <span class="ef-eyebrow">抽牌</span>
+            <h2>最多選 2 張</h2>
           </div>
           <span class="ef-tag ef-tag-active">已選 ${rewardPickedIdx.length}/2 · 牌庫 ${run.deck.length}/${deckLimit}</span>
         </div>
@@ -1649,8 +1838,8 @@
         </div>
         ${swapPanel}
         <div class="modal-footer" style="justify-content:space-between;">
-          <button id="backToPrepBtn" class="ef-btn" type="button" ${rewardPickedIdx.length > 0 ? "disabled" : ""}>返回 3 選 1</button>
-          <button id="finishRewardBtn" class="ef-btn ef-btn-primary ef-cut-btn" type="button">${rewardPickedIdx.length > 0 ? "完成抽牌，進入事件 →" : "跳過抽牌，進入事件 →"}</button>
+          <button id="backToPrepBtn" class="ef-btn" type="button" ${rewardPickedIdx.length > 0 ? "disabled" : ""}>返回</button>
+          <button id="finishRewardBtn" class="ef-btn ef-btn-primary ef-cut-btn" type="button">${rewardPickedIdx.length > 0 ? "完成 →" : "跳過 →"}</button>
         </div>
       </div>
     `;
@@ -1733,10 +1922,10 @@
         ${renderCoopBar()}
         <div class="plate-head">
           <div>
-            <span class="ef-eyebrow">戰後整備 ・ 強化</span>
-            <h2>選 1 張「${escapeHtml(roleShortName(run.role))}」本職卡升級</h2>
+            <span class="ef-eyebrow">強化</span>
+            <h2>選 1 張「${escapeHtml(roleShortName(run.role))}」卡升級</h2>
           </div>
-          <span class="ef-tag ef-tag-active">僅限本職・上限 1 次</span>
+          <span class="ef-tag ef-tag-active">僅限本職</span>
         </div>
         <p class="muted-text" style="margin-bottom:10px;">亮起可點的卡牌會獲得永久「+」（攻擊／護盾 +3，部分輔助卡改為抽牌 +1 或持續回合 +1）。</p>
         <div class="deck-grid">
@@ -1756,7 +1945,7 @@
           }).join("")}
         </div>
         <div class="modal-footer" style="justify-content:flex-start;">
-          <button id="cancelUpgradeBtn" class="ef-btn" type="button">返回 3 選 1</button>
+          <button id="cancelUpgradeBtn" class="ef-btn" type="button">返回</button>
         </div>
       </div>
     `;
@@ -1777,64 +1966,6 @@
       renderAll();
     });
     bindCoopBarButtons();
-  }
-
-  function renderEvent(root) {
-    const ev = ML.EVENTS.find(e => e.id === run.currentEvent) || ML.EVENTS[0];
-    root.innerHTML = `
-      <div class="ef-plate">
-        <div class="plate-head">
-          <div>
-            <span class="ef-eyebrow">隨機事件</span>
-            <h2>${escapeHtml(ev.title)}</h2>
-          </div>
-          <span class="ef-tag">二選一</span>
-        </div>
-        <p style="font-size:15px;line-height:1.65;margin-bottom:12px;">${escapeHtml(ev.desc)}</p>
-        <div class="option-stack">
-          ${ev.options.map((o, i) => `
-            <button type="button" class="choice-card" data-eopt="${i}">${escapeHtml(o.label)}</button>
-          `).join("")}
-        </div>
-      </div>
-    `;
-    root.querySelectorAll("[data-eopt]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        sfx("play");
-        const note = Engine.resolveEventOption(run, Number(btn.dataset.eopt));
-        toast(note || "已完成抉擇");
-        saveRun();
-        renderAll();
-      });
-    });
-  }
-
-  function renderRest(root) {
-    root.innerHTML = `
-      <div class="ef-plate">
-        <div class="plate-head">
-          <div>
-            <span class="ef-eyebrow">休息點</span>
-            <h2>短暫喘息</h2>
-          </div>
-          <span class="ef-tag ef-tag-active">REST</span>
-        </div>
-        <p style="font-size:15px;line-height:1.65;margin-bottom:12px;">迎戰死線風暴前，要回復體力還是精簡牌組？</p>
-        <div class="option-stack">
-          <button type="button" class="choice-card" data-rest="heal">好好休息：回復 HP +14（目前 ${run.hp}/${run.maxHp}）</button>
-          <button type="button" class="choice-card" data-rest="trim">整理牌組：移除 1 張基礎牌，更容易抽到核心牌</button>
-        </div>
-      </div>
-    `;
-    root.querySelectorAll("[data-rest]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        sfx("win");
-        Engine.resolveRest(run, btn.dataset.rest);
-        toast(btn.dataset.rest === "heal" ? "已回復 HP +14" : "已移除 1 張基礎牌");
-        saveRun();
-        renderAll();
-      });
-    });
   }
 
   function renderEnding(root, isWin) {
@@ -1919,7 +2050,7 @@
           ${ev.options.map((o, i) => `
             <button type="button" class="choice-card" data-peopt="${i}">${escapeHtml(o.label)}</button>
           `).join("")}
-          <button type="button" class="choice-card skip-choice" data-pskip="1">跳過事件（零風險、無損益，直接進入下一層）</button>
+          <button type="button" class="choice-card skip-choice" data-pskip="1">跳過</button>
         </div>
       </div>
     `;
@@ -1984,18 +2115,14 @@
       <div class="ef-plate">
         <div class="plate-head">
           <div>
-            <span class="ef-eyebrow">教學關卡完成！</span>
-            <h2>已經掌握核心玩法了</h2>
+            <span class="ef-eyebrow">教學完成</span>
+            <h2>選職業開始</h2>
           </div>
           <span class="ef-tag ef-tag-active">READY</span>
         </div>
-        <div class="ef-notice">
-          <strong>接下來你可以選擇：</strong>
-          <p>單人挑戰 5 層迷宮（可先挑選 4 種差異鮮明的起始牌組），或點頂部「多人」開房邀朋友一起推塔！</p>
-        </div>
         <div id="tutDoneStarterPicker" class="starter-wrap" style="margin-top:12px;"></div>
         <div class="modal-footer">
-          <button id="tutStartRealBtn" class="ef-btn ef-btn-primary ef-btn-lg" type="button">用這個流派開始冒險 →</button>
+          <button id="tutStartRealBtn" class="ef-btn ef-btn-primary ef-btn-lg" type="button">開始挑戰 →</button>
         </div>
       </div>
     `;
@@ -2028,8 +2155,6 @@
     else if (run.screen === "upgrade") renderUpgrade(root);
     else if (run.screen === "post_event") renderPostEvent(root);
     else if (run.screen === "coop_wait") renderCoopWait(root);
-    else if (run.screen === "event") renderEvent(root);
-    else if (run.screen === "rest") renderRest(root);
     else if (run.screen === "tutorial_done") renderTutorialDone(root);
     else if (run.screen === "victory") renderEnding(root, true);
     else renderEnding(root, false);
@@ -2037,7 +2162,8 @@
   }
 
   function startNewRun(seedStr) {
-    fx = { enemyDmg: 0, playerDmg: 0, shieldGain: 0 };
+    fx = emptyFx();
+    lastSeenEnemyHp = null;
     rewardPickedIdx = [];
     rewardPendingSwap = null;
     savedRealRun = null;
@@ -2064,13 +2190,20 @@
     document.getElementById("startTutorialBtn")?.addEventListener("click", () => {
       startTutorial();
     });
-    document.getElementById("tutBtn")?.addEventListener("click", startTutorial);
+    document.getElementById("tutBtn")?.addEventListener("click", () => {
+      document.getElementById("menuModal")?.classList.add("hidden");
+      startTutorial();
+    });
     renderWelcomeStarters();
     document.getElementById("resumeRunBtn").addEventListener("click", () => {
       document.getElementById("welcomeModal").classList.add("hidden");
       renderAll();
     });
+    document.getElementById("menuBtn")?.addEventListener("click", () => {
+      document.getElementById("menuModal")?.classList.remove("hidden");
+    });
     document.getElementById("newRunBtn").addEventListener("click", () => {
+      document.getElementById("menuModal")?.classList.add("hidden");
       document.getElementById("seedInput").value = "";
       document.getElementById("seedModal").classList.remove("hidden");
     });
@@ -2105,11 +2238,11 @@
     window.addEventListener("keydown", (e) => {
       const tag = e.target?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") {
-        if (e.key === "Escape") ["deckModal", "seedModal", "cardInfoModal", "coopModal"].forEach(id => document.getElementById(id).classList.add("hidden"));
+        if (e.key === "Escape") ["deckModal", "seedModal", "cardInfoModal", "coopModal", "menuModal"].forEach(id => document.getElementById(id)?.classList.add("hidden"));
         return;
       }
       if (e.key === "Escape") {
-        ["deckModal", "seedModal", "cardInfoModal", "coopModal"].forEach(id => document.getElementById(id).classList.add("hidden"));
+        ["deckModal", "seedModal", "cardInfoModal", "coopModal", "menuModal"].forEach(id => document.getElementById(id)?.classList.add("hidden"));
       } else if (e.key === "m" || e.key === "M") {
         prefs.soundOn = !prefs.soundOn;
         savePrefs();

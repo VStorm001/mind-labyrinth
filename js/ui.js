@@ -132,6 +132,121 @@
     return ML.CARD_KIND?.[def.type]?.cls || "kind-skill";
   }
 
+  // Hand-crafted storybook SVG illustrations (Wildfrost-inspired bold ink lines)
+  const ENEMY_ART = {
+    rumination: `<svg viewBox="0 0 120 100" class="creature-svg" aria-hidden="true">
+      <ellipse cx="60" cy="90" rx="30" ry="6" fill="rgba(0,0,0,0.28)"/>
+      <g class="creature-bob">
+        <circle cx="92" cy="24" r="5" fill="#C7D2FE" stroke="#2B211B" stroke-width="2.5"/>
+        <circle cx="101" cy="14" r="3" fill="#E0E7FF" stroke="#2B211B" stroke-width="2"/>
+        <path d="M28 66 C14 66 12 46 27 42 C26 24 46 15 61 24 C74 12 97 22 93 40 C108 44 106 67 90 67 C85 78 69 80 60 73 C49 81 33 78 28 66 Z" fill="#8B93C9" stroke="#2B211B" stroke-width="3.5" stroke-linejoin="round"/>
+        <path d="M36 48 C40 31 64 26 76 38 C85 47 78 62 63 60 C51 58 46 47 54 40 C60 35 69 38 69 45" fill="none" stroke="#312E81" stroke-width="3.2" stroke-linecap="round"/>
+        <circle cx="46" cy="54" r="4.5" fill="#2B211B"/><circle cx="72" cy="54" r="4.5" fill="#2B211B"/>
+        <path d="M40 48 L52 51 M78 48 L66 51" stroke="#2B211B" stroke-width="2.8" stroke-linecap="round"/>
+        <path d="M51 64 Q59 60 67 64" fill="none" stroke="#2B211B" stroke-width="2.8" stroke-linecap="round"/>
+        <circle cx="38" cy="60" r="3.5" fill="#FDA4AF" opacity="0.7"/><circle cx="80" cy="60" r="3.5" fill="#FDA4AF" opacity="0.7"/>
+      </g>
+    </svg>`,
+    notif: `<svg viewBox="0 0 120 100" class="creature-svg" aria-hidden="true">
+      <ellipse cx="60" cy="90" rx="28" ry="6" fill="rgba(0,0,0,0.28)"/>
+      <g class="creature-jitter">
+        <path d="M18 32 L10 26 M20 46 L9 46 M102 32 L110 26 M100 46 L111 46" stroke="#FFD34E" stroke-width="3.5" stroke-linecap="round"/>
+        <rect x="26" y="20" width="68" height="54" rx="16" fill="#60A5FA" stroke="#2B211B" stroke-width="3.5"/>
+        <path d="M44 74 L38 86 L56 74 Z" fill="#60A5FA" stroke="#2B211B" stroke-width="3.5" stroke-linejoin="round"/>
+        <rect x="34" y="28" width="52" height="38" rx="10" fill="#EFF6FF" stroke="#2B211B" stroke-width="2"/>
+        <path d="M42 40 L52 44 L42 48 M78 40 L68 44 L78 48" fill="none" stroke="#2B211B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M51 55 Q60 61 69 55" fill="none" stroke="#2B211B" stroke-width="3" stroke-linecap="round"/>
+        <rect x="74" y="9" width="32" height="22" rx="11" fill="#EF4444" stroke="#2B211B" stroke-width="3"/>
+        <text x="90" y="24" text-anchor="middle" font-size="11" font-weight="900" fill="#FFF" font-family="Saira, sans-serif">99+</text>
+      </g>
+    </svg>`,
+    compare: `<svg viewBox="0 0 120 100" class="creature-svg" aria-hidden="true">
+      <ellipse cx="60" cy="90" rx="28" ry="6" fill="rgba(0,0,0,0.28)"/>
+      <g class="creature-bob">
+        <path d="M60 14 L60 76 M44 78 L76 78" stroke="#D9941A" stroke-width="5" stroke-linecap="round"/>
+        <path d="M60 14 L60 76 M44 78 L76 78" stroke="#2B211B" stroke-width="2" stroke-linecap="round"/>
+        <g transform="rotate(-11 60 28)">
+          <line x1="22" y1="28" x2="98" y2="28" stroke="#FFD34E" stroke-width="6" stroke-linecap="round"/>
+          <line x1="22" y1="28" x2="98" y2="28" stroke="#2B211B" stroke-width="2.5" stroke-linecap="round"/>
+          <line x1="26" y1="28" x2="22" y2="52" stroke="#2B211B" stroke-width="2.2"/>
+          <line x1="26" y1="28" x2="34" y2="52" stroke="#2B211B" stroke-width="2.2"/>
+          <path d="M16 52 Q28 62 40 52 Z" fill="#FDE68A" stroke="#2B211B" stroke-width="2.8"/>
+          <circle cx="28" cy="46" r="8" fill="#FB923C" stroke="#2B211B" stroke-width="2.5"/>
+          <line x1="94" y1="28" x2="86" y2="52" stroke="#2B211B" stroke-width="2.2"/>
+          <line x1="94" y1="28" x2="102" y2="52" stroke="#2B211B" stroke-width="2.2"/>
+          <path d="M80 52 Q94 62 108 52 Z" fill="#FDE68A" stroke="#2B211B" stroke-width="2.8"/>
+          <circle cx="94" cy="42" r="12" fill="#A78BFA" stroke="#2B211B" stroke-width="2.5"/>
+        </g>
+        <circle cx="60" cy="24" r="14" fill="#FFF7D6" stroke="#2B211B" stroke-width="3.2"/>
+        <circle cx="55" cy="22" r="2.6" fill="#2B211B"/><circle cx="65" cy="22" r="2.6" fill="#2B211B"/>
+        <path d="M56 30 Q60 27 64 30" fill="none" stroke="#2B211B" stroke-width="2.4" stroke-linecap="round"/>
+      </g>
+    </svg>`,
+    dump: `<svg viewBox="0 0 120 100" class="creature-svg" aria-hidden="true">
+      <ellipse cx="60" cy="90" rx="30" ry="6" fill="rgba(0,0,0,0.28)"/>
+      <g class="creature-bob">
+        <rect x="26" y="48" width="66" height="32" rx="4" transform="rotate(-3 59 64)" fill="#86EFAC" stroke="#2B211B" stroke-width="3"/>
+        <rect x="30" y="32" width="62" height="30" rx="4" transform="rotate(4 61 47)" fill="#FDE047" stroke="#2B211B" stroke-width="3"/>
+        <rect x="32" y="16" width="56" height="32" rx="4" transform="rotate(-2 60 32)" fill="#FDBA74" stroke="#2B211B" stroke-width="3.2"/>
+        <rect x="52" y="10" width="16" height="10" rx="3" fill="#94A3B8" stroke="#2B211B" stroke-width="2.5"/>
+        <path d="M40 28 L80 28 M40 35 L68 35" stroke="#9A3412" stroke-width="2.5" stroke-linecap="round" opacity="0.5"/>
+        <circle cx="48" cy="48" r="4" fill="#2B211B"/><circle cx="72" cy="48" r="4" fill="#2B211B"/>
+        <circle cx="49.5" cy="46.5" r="1.2" fill="#FFF"/><circle cx="73.5" cy="46.5" r="1.2" fill="#FFF"/>
+        <path d="M52 58 Q60 66 68 58" fill="none" stroke="#2B211B" stroke-width="3" stroke-linecap="round"/>
+        <path d="M26 56 L14 48 M94 54 L106 44" stroke="#2B211B" stroke-width="4" stroke-linecap="round"/>
+      </g>
+    </svg>`,
+    boss_deadline: `<svg viewBox="0 0 120 100" class="creature-svg boss-svg" aria-hidden="true">
+      <ellipse cx="60" cy="92" rx="36" ry="7" fill="rgba(0,0,0,0.34)"/>
+      <g class="creature-bob">
+        <path d="M20 74 Q60 88 100 72" fill="none" stroke="#C084FC" stroke-width="7" stroke-linecap="round"/>
+        <path d="M28 58 Q60 72 92 56" fill="none" stroke="#A855F7" stroke-width="8" stroke-linecap="round"/>
+        <path d="M18 74 Q60 88 100 72 M28 58 Q60 72 92 56" fill="none" stroke="#2B211B" stroke-width="2" stroke-linecap="round"/>
+        <path d="M32 22 L88 22 L70 50 L88 78 L32 78 L50 50 Z" fill="#FDE68A" stroke="#2B211B" stroke-width="3.5" stroke-linejoin="round"/>
+        <path d="M40 28 L80 28 L64 49 L56 49 Z" fill="#FB923C"/>
+        <path d="M54 58 L66 58 L78 74 L42 74 Z" fill="#F59E0B"/>
+        <circle cx="60" cy="24" r="18" fill="#FFFDF7" stroke="#2B211B" stroke-width="3.5"/>
+        <circle cx="60" cy="24" r="13" fill="none" stroke="#EF4444" stroke-width="2" stroke-dasharray="3 3"/>
+        <path d="M60 15 L60 24 L68 27" fill="none" stroke="#2B211B" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="51" cy="48" r="4" fill="#FFD34E" stroke="#2B211B" stroke-width="2.2"/>
+        <circle cx="69" cy="48" r="4" fill="#FFD34E" stroke="#2B211B" stroke-width="2.2"/>
+        <path d="M14 26 L26 20 L28 32 Z" fill="#FFFDF7" stroke="#2B211B" stroke-width="2.2"/>
+        <path d="M106 34 L94 28 L96 42 Z" fill="#FFFDF7" stroke="#2B211B" stroke-width="2.2"/>
+      </g>
+    </svg>`
+  };
+
+  const CARD_ART = {
+    action: `<svg viewBox="0 0 64 44" aria-hidden="true">
+      <circle cx="32" cy="22" r="18" fill="#FDE2DB" stroke="#2B211B" stroke-width="2"/>
+      <path d="M20 33 L42 11 M37 11 L42 11 L42 16" fill="none" stroke="#C93B2E" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M22 25 L29 32" stroke="#2B211B" stroke-width="3.5" stroke-linecap="round"/>
+      <path d="M18 35 L25 28" stroke="#D9941A" stroke-width="3.5" stroke-linecap="round"/>
+    </svg>`,
+    skill: `<svg viewBox="0 0 64 44" aria-hidden="true">
+      <circle cx="32" cy="22" r="18" fill="#DBEAFE" stroke="#2B211B" stroke-width="2"/>
+      <path d="M32 9 L45 14 L43 26 C41 32 37 35 32 37 C27 35 23 32 21 26 L19 14 Z" fill="#3B82F6" stroke="#2B211B" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M32 15 L32 31 M25 22 L39 22" stroke="#FFFDF7" stroke-width="2.6" stroke-linecap="round"/>
+    </svg>`,
+    ally: `<svg viewBox="0 0 64 44" aria-hidden="true">
+      <circle cx="32" cy="22" r="18" fill="#D1FAE5" stroke="#2B211B" stroke-width="2"/>
+      <circle cx="26" cy="18" r="6" fill="#34D399" stroke="#2B211B" stroke-width="2.2"/>
+      <circle cx="39" cy="19" r="5" fill="#FDE68A" stroke="#2B211B" stroke-width="2.2"/>
+      <path d="M17 34 C18 26 34 26 35 34" fill="#10B981" stroke="#2B211B" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M33 34 C34 27 45 27 46 34" fill="#F59E0B" stroke="#2B211B" stroke-width="2.2" stroke-linecap="round"/>
+    </svg>`,
+    power: `<svg viewBox="0 0 64 44" aria-hidden="true">
+      <circle cx="32" cy="22" r="18" fill="#EDE9FE" stroke="#2B211B" stroke-width="2"/>
+      <path d="M32 8 L35.5 18 L46 22 L35.5 26 L32 36 L28.5 26 L18 22 L28.5 18 Z" fill="#A855F7" stroke="#2B211B" stroke-width="2.2" stroke-linejoin="round"/>
+      <circle cx="32" cy="22" r="4" fill="#FFD34E" stroke="#2B211B" stroke-width="1.8"/>
+    </svg>`,
+    evolved: `<svg viewBox="0 0 64 44" aria-hidden="true">
+      <circle cx="32" cy="22" r="18" fill="#FEF3C7" stroke="#2B211B" stroke-width="2"/>
+      <path d="M18 30 L21 15 L29 22 L32 10 L35 22 L43 15 L46 30 Z" fill="#FFD34E" stroke="#2B211B" stroke-width="2.4" stroke-linejoin="round"/>
+      <circle cx="32" cy="24" r="2.6" fill="#D9553B"/>
+    </svg>`
+  };
+
   function cardQuestText(def) {
     if (!def.quest) return "";
     const cur = Math.min(def.quest.target, run?.stats[def.quest.stat] || 0);
@@ -140,20 +255,22 @@
 
   function renderCardInner(def, opts = {}) {
     const { isMini = false, hotkey = null, showInfo = false } = opts;
+    const artKey = def.evolved ? "evolved" : (CARD_ART[def.type] ? def.type : "skill");
     const badge = def.badge ? `<span class="card-badge">${escapeHtml(def.badge)}</span>` : "";
     const infoBtn = showInfo
       ? `<span class="card-info-btn" data-info="${escapeHtml(def.id)}" role="button" tabindex="0" aria-label="查看${escapeHtml(def.name)}原理">?</span>`
       : "";
     const hk = hotkey !== null ? `<span class="hotkey-tag">${hotkey}</span>` : "";
     return `
+      <span class="card-cost" aria-label="消耗 ${def.cost} 能量">${def.cost}</span>
       <div class="card-top">
-        <span class="card-cost" aria-label="消耗 ${def.cost} 能量">${def.cost}</span>
-        ${badge}
-        <span class="card-pillar-pill">${escapeHtml(def.pillar)}</span>
+        <span class="card-pillar-pill">${escapeHtml(def.pillar)} · ${escapeHtml(ML.PERMA_LABELS[def.pillar].name)}</span>
         ${infoBtn}
       </div>
+      <div class="card-art">${CARD_ART[artKey]}</div>
       <div class="card-body">
         <div class="card-name">${escapeHtml(def.name)}</div>
+        ${badge}
         <div class="card-desc">${escapeHtml(def.desc)}</div>
       </div>
       <div class="card-foot">
@@ -288,25 +405,27 @@
         <!-- 上半部：敵方戰場（電腦拖曳放開出牌區） -->
         <div class="enemy-panel ${curFx.enemyDmg > 0 ? "hit-shake" : ""}" id="enemyDropZone">
           <div class="drop-hint" aria-hidden="true">放開即可打出</div>
-          <div class="enemy-main">
-            <div class="enemy-name-row">
-              <span class="enemy-icon" aria-hidden="true">${eDef.icon || "⚔️"}</span>
+          <div class="enemy-stage-art">
+            ${ENEMY_ART[c.enemyId] || ENEMY_ART.rumination}
+          </div>
+          <div class="enemy-info">
+            <div class="enemy-head">
               <div>
                 <span class="enemy-tag">${escapeHtml(eDef.tag)}</span>
                 <h2>${escapeHtml(c.enemyName)}</h2>
               </div>
+              <div class="intent-box">
+                <span class="intent-k">下一招</span>
+                <strong class="intent-label">${escapeHtml(intent.label)}</strong>
+                ${outcomeHtml}
+              </div>
             </div>
             <p class="enemy-desc">${escapeHtml(eDef.desc)}</p>
-          </div>
-          <div class="intent-box">
-            <span class="intent-k">敵人下一招</span>
-            <strong class="intent-label">${escapeHtml(intent.label)}</strong>
-            ${outcomeHtml}
-          </div>
-          <div class="hp-bar-wrap">
-            <span class="hp-k">敵 HP</span>
-            <div class="hp-track"><div class="hp-fill enemy-fill" style="width:${enemyHpPct}%"></div></div>
-            <span class="hp-text">${c.enemyHp}/${c.enemyMaxHp}</span>
+            <div class="hp-bar-wrap">
+              <span class="hp-k">敵 HP</span>
+              <div class="hp-track"><div class="hp-fill enemy-fill" style="width:${enemyHpPct}%"></div></div>
+              <span class="hp-text">${c.enemyHp}/${c.enemyMaxHp}</span>
+            </div>
           </div>
           ${curFx.enemyDmg > 0 ? `<span class="float-badge float-dmg">−${curFx.enemyDmg}</span>` : ""}
         </div>

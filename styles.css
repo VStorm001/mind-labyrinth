@@ -1225,3 +1225,241 @@ body.has-tutorial .app-shell { padding-bottom: max(150px, calc(130px + env(safe-
     transition-duration: 0.01ms !important;
   }
 }
+
+/* v12: 敵盾、狂暴、干擾卡、強化卡、整備3選1、換牌替換、職業鎖定 */
+.enemy-shield-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #ffffff;
+  border: 2px solid var(--sb-border);
+  font-family: var(--ef-font-ui);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.rage-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #b91c1c;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+.hand-limit-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--sb-panel);
+  border: 1.5px solid var(--sb-border);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--sb-ink);
+}
+.hand-limit-pill.full {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #78350f;
+}
+.play-card.kind-junk {
+  border-color: #6b7280;
+  background: #f3f4f6;
+  color: #374151;
+}
+:root[data-theme="dark"] .play-card.kind-junk {
+  background: #27272a;
+  color: #d4d4d8;
+  border-color: #52525b;
+}
+.play-card.upgraded-card {
+  border-color: #059669;
+  box-shadow: 0 4px 0 #047857;
+}
+.play-card.upgrade-dimmed {
+  opacity: 0.5;
+  cursor: not-allowed;
+  filter: grayscale(0.45);
+}
+.card-role-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--sb-chip);
+  color: var(--sb-ink-2);
+  border: 1px solid var(--sb-rule);
+}
+.card-role-tag.ok {
+  background: #d1fae5;
+  color: #065f46;
+  border-color: #10b981;
+}
+.card-role-tag.up {
+  background: #dbeafe;
+  color: #1e40af;
+  border-color: #3b82f6;
+}
+.card-role-tag.picked {
+  background: var(--sb-gold);
+  color: var(--sb-gold-ink);
+  border-color: var(--sb-border);
+}
+.reward-picked {
+  opacity: 0.55;
+  pointer-events: none;
+  border-style: dashed;
+}
+
+.prep-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+.prep-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px;
+  border: 2.5px solid var(--sb-border);
+  border-radius: var(--r-lg);
+  background: var(--sb-surface);
+  color: var(--sb-ink);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 4px 0 var(--sb-shadow);
+  transition: transform 110ms var(--snap), background 110ms var(--snap);
+}
+.prep-card:hover:not(:disabled) {
+  background: var(--sb-qst-bg);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 0 var(--sb-shadow);
+}
+.prep-card:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.prep-card.recommended {
+  border-color: #059669;
+  background: #ecfdf5;
+}
+:root[data-theme="dark"] .prep-card.recommended {
+  background: #064e3b;
+  border-color: #34d399;
+}
+.prep-card strong { font-size: 19px; font-weight: 900; }
+.prep-card p { font-size: 13px; line-height: 1.45; color: var(--sb-ink-2); }
+.prep-rec-pill {
+  font-size: 11px;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #059669;
+  color: #fff;
+}
+.prep-rec-pill.neutral {
+  background: var(--sb-chip);
+  color: var(--sb-ink-2);
+}
+
+.swap-panel {
+  margin-top: 14px;
+  padding: 14px;
+  border: 2.5px solid #d97706;
+  border-radius: var(--r-lg);
+  background: #fffbeb;
+}
+:root[data-theme="dark"] .swap-panel {
+  background: #3b2f16;
+  border-color: #fbbf24;
+}
+.swap-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.swap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 10px;
+}
+
+.starter-btn.role-locked {
+  opacity: 0.52;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+.role-taken-tag {
+  display: inline-block;
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #b91c1c;
+}
+.role-badge-mini {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--sb-gold);
+  color: var(--sb-gold-ink);
+  border: 1px solid var(--sb-border);
+  font-size: 10px;
+  font-weight: 900;
+}
+.starter-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 5px;
+  border-radius: 6px;
+  background: var(--sb-cmd-bg);
+  color: var(--sb-gold);
+  font-size: 12px;
+  font-weight: 900;
+  vertical-align: middle;
+}
+.starter-badge.tank { background: #1e40af; color: #fff; }
+.starter-badge.support { background: #047857; color: #fff; }
+.starter-badge.vanguard { background: #b91c1c; color: #fff; }
+.starter-badge.tactician { background: #6d28d9; color: #fff; }
+
+.reward-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.choice-card.skip-choice {
+  border-style: dashed;
+  background: var(--sb-panel);
+  color: var(--sb-ink-2);
+}
+.pending-debuff-banner {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  border: 2px solid #d97706;
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+@media (max-width: 640px) {
+  .prep-grid { grid-template-columns: 1fr; }
+}
+:root[data-text="large"] .prep-card strong { font-size: 22px; }
+:root[data-text="large"] .prep-card p { font-size: 15.5px; }

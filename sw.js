@@ -1,4 +1,4 @@
-const CACHE_NAME = "mind-labyrinth-v11";
+const CACHE_NAME = "mind-labyrinth-v12";
 const ASSETS = [
   "./",
   "./index.html",

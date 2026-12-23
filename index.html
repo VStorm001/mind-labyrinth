@@ -30,6 +30,9 @@
       </div>
     </div>
     <div class="ef-cmd-actions">
+      <button id="coopBtn" class="ef-cmd-btn ef-cut-sm" type="button" aria-label="多人協力推塔" title="多人協力 (2–4人)">
+        <span id="coopLabel">多人</span>
+      </button>
       <button id="fontBtn" class="ef-cmd-btn ef-cut-sm" type="button" aria-label="切換大字體版本" title="切換大字體 (F)">
         <span id="fontLabel">大字</span>
       </button>
@@ -39,7 +42,8 @@
         <span id="deckCount">10</span>
       </button>
       <button id="newRunBtn" class="ef-cmd-btn ef-cut-sm" type="button" title="開新迷宮或輸入種子">
-        <span>新局</span>
+        <span class="new-word">新局</span>
+        <span class="new-icon" aria-hidden="true">↺</span>
       </button>
       <button id="soundBtn" class="ef-cmd-icon ef-cut-sm" type="button" aria-label="切換音效" title="切換音效 (M)">🔊</button>
       <button id="themeBtn" class="ef-cmd-btn ef-cut-sm" type="button" aria-label="切換淺色或深色主題">
@@ -124,6 +128,20 @@
     </div>
   </div>
 
+  <!-- 多人協力推塔大廳彈窗（2–4 人 Firebase 即時連線） -->
+  <div id="coopModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="coopTitle">
+    <div class="ef-modal modal-wide">
+      <div class="modal-head">
+        <div>
+          <span class="ef-eyebrow">// CO-OP RAID │ 2–4 人</span>
+          <h3 id="coopTitle">多人協力推塔</h3>
+        </div>
+        <button class="ef-close ef-cut-sm" type="button" data-close="coopModal" aria-label="關閉">×</button>
+      </div>
+      <div id="coopBody"></div>
+    </div>
+  </div>
+
   <!-- 歡迎覆蓋層（首次進入或無既有存檔時顯示） -->
   <div id="welcomeModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
     <div class="ef-modal welcome-card">
@@ -159,6 +177,8 @@
 
   <script src="./js/data.js" defer></script>
   <script src="./js/engine.js" defer></script>
+  <script src="./js/coop-config.js" defer></script>
+  <script src="./js/coop.js" defer></script>
   <script src="./js/ui.js" defer></script>
 </body>
 </html>

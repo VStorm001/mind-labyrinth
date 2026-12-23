@@ -1,10 +1,12 @@
-const CACHE_NAME = "mind-labyrinth-v4";
+const CACHE_NAME = "mind-labyrinth-v5";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./js/data.js",
   "./js/engine.js",
+  "./js/coop-config.js",
+  "./js/coop.js",
   "./js/ui.js",
   "./manifest.json",
   "./icon.svg",

@@ -1,0 +1,92 @@
+{
+  "rules": {
+    "rooms": {
+      ".read": false,
+      ".write": false,
+      "$code": {
+        ".read": "$code.matches(/^[A-Z0-9]{4}$/)",
+        ".write": "$code.matches(/^[A-Z0-9]{4}$/)",
+        ".validate": "newData.hasChildren(['hostId', 'createdAt', 'status', 'floor', 'turn'])",
+        "hostId": {
+          ".validate": "newData.isString() && newData.val().length >= 4 && newData.val().length <= 40"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "seed": {
+          ".validate": "newData.isString() && newData.val().length <= 16"
+        },
+        "status": {
+          ".validate": "newData.isString() && (newData.val() === 'lobby' || newData.val() === 'map' || newData.val() === 'combat' || newData.val() === 'victory' || newData.val() === 'defeat')"
+        },
+        "floor": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5"
+        },
+        "turn": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99"
+        },
+        "combat": {
+          "enemyId": {
+            ".validate": "newData.isString() && newData.val().length <= 24"
+          },
+          "enemyName": {
+            ".validate": "newData.isString() && newData.val().length <= 24"
+          },
+          "enemyHp": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 500"
+          },
+          "enemyMaxHp": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 500"
+          },
+          "enemyStr": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 50"
+          },
+          "intentIdx": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99"
+          },
+          "roundToken": {
+            ".validate": "newData.isNumber()"
+          }
+        },
+        "lastPlay": {
+          "pid": { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "name": { ".validate": "newData.isString() && newData.val().length <= 16" },
+          "cardName": { ".validate": "newData.isString() && newData.val().length <= 24" },
+          "ts": { ".validate": "newData.isNumber()" }
+        },
+        "players": {
+          "$pid": {
+            ".validate": "newData.hasChildren(['name', 'hp', 'maxHp', 'block', 'ready', 'online', 'joinedAt'])",
+            "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 16" },
+            "hp": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+            "maxHp": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100" },
+            "block": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 200" },
+            "combo": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
+            "ready": { ".validate": "newData.isBoolean()" },
+            "online": { ".validate": "newData.isBoolean()" },
+            "joinedAt": { ".validate": "newData.isNumber()" },
+            "lastSeen": { ".validate": "newData.isNumber()" }
+          }
+        },
+        "supports": {
+          "$sid": {
+            ".validate": "newData.hasChildren(['fromId', 'fromName', 'kind', 'ts'])",
+            "fromId": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "fromName": { ".validate": "newData.isString() && newData.val().length <= 16" },
+            "toId": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "kind": { ".validate": "newData.isString() && (newData.val() === 'shield' || newData.val() === 'cleanse' || newData.val() === 'draw' || newData.val() === 'team_shield' || newData.val() === 'acr')" },
+            "amount": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 50" },
+            "ts": { ".validate": "newData.isNumber()" }
+          }
+        },
+        "logs": {
+          "$lid": {
+            ".validate": "newData.hasChildren(['text', 'ts'])",
+            "text": { ".validate": "newData.isString() && newData.val().length <= 120" },
+            "ts": { ".validate": "newData.isNumber()" }
+          }
+        }
+      }
+    }
+  }
+}

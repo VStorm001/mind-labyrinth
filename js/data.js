@@ -13,139 +13,169 @@
   };
 
   ML.DEBUFF_INFO = {
-    ruminate: { name: "反芻", desc: "回合開始扣等同層數的心理餘裕，之後 −1 層。" },
-    distract: { name: "分心", desc: "下回合少抽 1 張牌，觸發後 −1 層。" },
-    critic: { name: "自我批判", desc: "下張推進牌效果 −30%，觸發後 −1 層。" }
+    ruminate: { name: "反芻", icon: "💭", short: "每回合掉HP", desc: "回合開始扣等同層數的 HP，之後 −1 層。" },
+    distract: { name: "分心", icon: "📵", short: "少抽1張", desc: "下回合少抽 1 張牌，觸發後 −1 層。" },
+    critic: { name: "自我批判", icon: "💢", short: "攻擊−30%", desc: "下張攻擊牌傷害 −30%，觸發後 −1 層。" }
+  };
+
+  ML.CARD_KIND = {
+    action: { label: "攻擊", icon: "⚔️", cls: "kind-attack" },
+    skill: { label: "防禦／輔助", icon: "🛡️", cls: "kind-skill" },
+    ally: { label: "夥伴", icon: "🤝", cls: "kind-ally" },
+    power: { label: "常駐", icon: "✨", cls: "kind-power" }
   };
 
   ML.CARDS = {
     // 基礎牌
     base_push: {
       id: "base_push", name: "直接處理", pillar: "B", cost: 1, type: "action",
-      desc: "推進 6。",
+      badge: "⚔️ 6",
+      desc: "攻擊 6。",
       tip: "面對眼前的具體工作，先做最直接的推進。"
     },
     base_buf: {
       id: "base_buf", name: "深呼吸", pillar: "B", cost: 1, type: "skill",
-      desc: "緩衝 +6。",
+      badge: "🛡️ 6",
+      desc: "護盾 +6。",
       tip: "短暫放慢呼吸，先穩住身體反應再做決定。"
     },
 
-    // P 正向情緒：抽牌 / 淨化 / 緩衝
+    // P 正向情緒：抽牌 / 淨化 / 護盾
     p_breathe: {
       id: "p_breathe", name: "拉回此刻", pillar: "P", cost: 0, type: "skill",
-      desc: "清除所有「分心」，抽 1 張牌。",
+      badge: "🧹 抽1",
+      desc: "清除所有「分心」，抽 1 張。",
       tip: "正向情緒有助把被拉散的注意力重新收攏。"
     },
     p_notice: {
       id: "p_notice", name: "微小覺察", pillar: "P", cost: 1, type: "skill",
-      desc: "抽 2 張牌；若身上有負面狀態，額外緩衝 +4。",
+      badge: "🃏 +2",
+      desc: "抽 2 張；有負面狀態時再加 護盾 +4。",
       tip: "拓寬與建構理論：留意具體正向細節可增加可用選項。"
     },
     p_attr: {
       id: "p_attr", name: "具體歸因", pillar: "P", cost: 1, type: "skill",
-      desc: "淨化最多 2 層負面狀態，緩衝 +6。",
+      badge: "🧹 🛡️6",
+      desc: "清除最多 2 層負面，護盾 +6。",
       tip: "三件好事歸因：區分可控行為，抵消反芻與自我批判。"
     },
     p_savor: {
       id: "p_savor", name: "停留片刻", pillar: "P", cost: 1, type: "skill", exhaust: true,
-      desc: "緩衝 +8，抽 1 張，心理餘裕 +4。（每場限 1 次）",
+      badge: "🛡️8 ❤️4",
+      desc: "護盾 +8，抽 1，HP +4（每場限 1 次）。",
       tip: "品味練習（Savoring）：刻意保留當下的好狀態以恢復餘裕。"
     },
 
     // E 投入心流：同回合連段倍率
     e_minstep: {
       id: "e_minstep", name: "切入最小步", pillar: "E", cost: 1, type: "action",
-      desc: "推進 5，本回合連段 +1。",
+      badge: "⚔️5 🔥+1",
+      desc: "攻擊 5，連段 +1。",
       tip: "心流門檻：先切到 15 分鐘內可啟動的小任務。"
     },
     e_channel: {
       id: "e_channel", name: "專注通道", pillar: "E", cost: 1, type: "action",
-      desc: "推進 5（每層連段額外 +2）；若連段 ≥ 2，再抽 1 張。",
+      badge: "⚔️5+",
+      desc: "攻擊 5（每層連段 +2）；連段 ≥ 2 再抽 1。",
       tip: "挑戰與能力對齊時，連續行動的產出會顯著放大。"
     },
     e_protect: {
       id: "e_protect", name: "保護時段", pillar: "E", cost: 1, type: "skill",
-      desc: "緩衝 +6，連段 +1，清除 1 層「分心」。",
+      badge: "🛡️6 🔥+1",
+      desc: "護盾 +6，連段 +1，清 1 層分心。",
       tip: "關掉非緊急通知，才能守住專注連續性。"
     },
     e_chain: {
       id: "e_chain", name: "節奏加速", pillar: "E", cost: 0, type: "skill", exhaust: true,
-      desc: "若本回合連段 ≥ 1，精力 +1、連段 +1。（每場限 1 次）",
+      badge: "⚡+1 🔥+1",
+      desc: "連段 ≥ 1 時，能量 +1、連段 +1（限 1 次）。",
       tip: "一旦進入專注狀態，啟動下一小步的阻力會大幅降低。"
     },
 
     // R 正向關係：夥伴協戰 / 界線
     r_ask: {
       id: "r_ask", name: "開口求助", pillar: "R", cost: 1, type: "ally",
-      desc: "召喚【組員】2 回合（每回合自動推進 4、清 1 層自我批判）。",
+      badge: "🤝 組員",
+      desc: "召喚【組員】2 回合（自動攻擊 4＋清 1 批判）。",
       tip: "說清楚需要什麼協助，能把單打獨鬥轉為協作。"
     },
     r_acr: {
       id: "r_acr", name: "積極回應", pillar: "R", cost: 1, type: "skill",
-      desc: "緩衝 +5；若場上有夥伴，立即觸發夥伴效果 2 次並 +1 回合。",
+      badge: "🛡️5 🤝×2",
+      desc: "護盾 +5；有夥伴時立刻觸發 2 次並 +1 回合。",
       tip: "Shelly Gable ACR：具體呼應對方貢獻能強化合作意願。"
     },
     r_boundary: {
       id: "r_boundary", name: "協商界線", pillar: "R", cost: 1, type: "skill",
-      desc: "緩衝 +8；若敵方意圖含負面狀態，額外推進 5。",
+      badge: "🛡️8 ⚔️5",
+      desc: "護盾 +8；敵人會上負面時額外攻擊 5。",
       tip: "兼顧善意與自我負荷，清楚說明可行的順序與時間。"
     },
     r_mentor: {
       id: "r_mentor", name: "請教前輩", pillar: "R", cost: 1, type: "ally",
-      desc: "抽 1 張牌，召喚【前輩】2 回合（每回合緩衝 +4、推進 3）。",
+      badge: "🃏1 🤝前輩",
+      desc: "抽 1，召喚【前輩】2 回合（護盾 +4＋攻擊 3）。",
       tip: "借重他人經驗可快速降低試錯壓力。"
     },
 
     // M 意義：2 費常駐改寫規則 Engine
     m_anchor: {
       id: "m_anchor", name: "價值定錨", pillar: "M", cost: 2, type: "power",
-      desc: "【常駐】每回合開始自動緩衝 +4、連段 +1。",
+      badge: "✨ 常駐",
+      desc: "每回合自動 護盾 +4、連段 +1。",
       tip: "明確的核心價值能在混亂中提供穩定的行動準則。"
     },
     m_long: {
       id: "m_long", name: "長期視角", pillar: "M", cost: 2, type: "power",
-      desc: "【常駐】每次淨化負面或觸發夥伴時，額外推進 4。",
+      badge: "✨ 常駐",
+      desc: "每次淨化負面或夥伴觸發，額外攻擊 4。",
       tip: "把眼前的小修正連回長期目標，能持續累積推進力。"
     },
     m_focus: {
       id: "m_focus", name: "清楚取捨", pillar: "M", cost: 2, type: "power",
-      desc: "【常駐】緩衝 +4；之後每回合抽牌 +1、精力 +1。",
+      badge: "✨ 常駐",
+      desc: "護盾 +4；每回合抽牌 +1、能量 +1。",
       tip: "放棄無意義的忙碌消耗，把時間留給真正重要的事。"
     },
 
     // A 成就：跨戰達標永久進化 Quest
     a_draft: {
       id: "a_draft", name: "初稿推進", pillar: "A", cost: 1, type: "action",
-      quest: { stat: "comboPlays", target: 3, label: "連段 ≥ 2 時出牌", evolveTo: "a_draft_plus" },
-      desc: "推進 6。",
+      badge: "⚔️ 6 ★",
+      quest: { stat: "comboPlays", target: 3, label: "連段≥2出牌", evolveTo: "a_draft_plus" },
+      desc: "攻擊 6。達標永久進化。",
       tip: "WOOP：先完成粗糙初稿，達標後本卡永久進化。"
     },
     a_draft_plus: {
       id: "a_draft_plus", name: "穩定產出 ★", pillar: "A", cost: 1, type: "action", evolved: true,
-      desc: "推進 11，連段 +1，抽 1 張牌。",
+      badge: "⚔️11 🃏1",
+      desc: "攻擊 11，連段 +1，抽 1。",
       tip: "已完成目標進化：連續推進成為你的穩定節奏。"
     },
     a_habit: {
       id: "a_habit", name: "微習慣鏈", pillar: "A", cost: 1, type: "skill",
-      quest: { stat: "cleansed", target: 3, label: "淨化負面狀態", evolveTo: "a_habit_plus" },
-      desc: "緩衝 +6。",
+      badge: "🛡️ 6 ★",
+      quest: { stat: "cleansed", target: 3, label: "淨化負面", evolveTo: "a_habit_plus" },
+      desc: "護盾 +6。達標永久進化。",
       tip: "低阻力重複練習可建立可持續的壓力緩衝。"
     },
     a_habit_plus: {
       id: "a_habit_plus", name: "心理韌性 ★", pillar: "A", cost: 1, type: "skill", evolved: true,
-      desc: "緩衝 +10，淨化 1 層負面狀態，推進 3。",
+      badge: "🛡️10 ⚔️3",
+      desc: "護盾 +10，清 1 負面，攻擊 3。",
       tip: "已完成目標進化：遇到干擾能迅速回穩。"
     },
     a_break: {
       id: "a_break", name: "任務拆解", pillar: "A", cost: 0, type: "skill",
-      quest: { stat: "wins", target: 2, label: "擊破壓力節點", evolveTo: "a_break_plus" },
-      desc: "抽 1 張牌，推進 3。",
+      badge: "🃏1 ⚔️3 ★",
+      quest: { stat: "wins", target: 2, label: "擊破敵人", evolveTo: "a_break_plus" },
+      desc: "抽 1，攻擊 3。達標永久進化。",
       tip: "將大問題切成小段落，累計通關後永久進化。"
     },
     a_break_plus: {
       id: "a_break_plus", name: "節奏掌控 ★", pillar: "A", cost: 0, type: "skill", evolved: true, exhaust: true,
-      desc: "抽 2 張牌，精力 +1。（每場限 1 次）",
+      badge: "🃏2 ⚡+1",
+      desc: "抽 2，能量 +1（每場限 1 次）。",
       tip: "已完成目標進化：能主動調節一整回合的行動餘裕。"
     }
   };
@@ -169,50 +199,50 @@
 
   ML.ENEMIES = {
     rumination: {
-      id: "rumination", name: "反覆回想", maxHp: 40, tag: "STRESS 01",
-      desc: "會把小失誤放大成反芻，建議用 P 類淨化或穩定緩衝處理。",
+      id: "rumination", name: "反覆回想", maxHp: 40, tag: "第 1 類壓力", icon: "🔁",
+      desc: "擅長疊加「反芻」扣 HP，用淨化或護盾應對。",
       intents: [
-        { type: "debuffAttack", dmg: 7, debuff: "ruminate", stacks: 2, label: "壓力 7 ＋ 反芻 2" },
-        { type: "attack", dmg: 10, label: "壓力 10" },
-        { type: "debuffAttack", dmg: 4, debuff: "critic", stacks: 2, label: "壓力 4 ＋ 自我批判 2" }
+        { type: "debuffAttack", dmg: 7, debuff: "ruminate", stacks: 2, label: "攻擊 7 ＋ 反芻 2" },
+        { type: "attack", dmg: 10, label: "攻擊 10" },
+        { type: "debuffAttack", dmg: 4, debuff: "critic", stacks: 2, label: "攻擊 4 ＋ 批判 2" }
       ]
     },
     notif: {
-      id: "notif", name: "訊息轟炸", maxHp: 42, tag: "STRESS 02",
-      desc: "連續推播製造分心與小壓力，適合用 E / 保護時段 / 界線應對。",
+      id: "notif", name: "訊息轟炸", maxHp: 42, tag: "第 2 類壓力", icon: "📲",
+      desc: "製造「分心」與連擊，適合保護時段或界線卡。",
       intents: [
-        { type: "debuffAttack", dmg: 6, debuff: "distract", stacks: 1, label: "壓力 6 ＋ 分心 1" },
+        { type: "debuffAttack", dmg: 6, debuff: "distract", stacks: 1, label: "攻擊 6 ＋ 分心 1" },
         { type: "multiAttack", dmg: 4, hits: 3, label: "連擊 4×3" },
-        { type: "attack", dmg: 9, label: "壓力 9" }
+        { type: "attack", dmg: 9, label: "攻擊 9" }
       ]
     },
     compare: {
-      id: "compare", name: "比較焦慮", maxHp: 44, tag: "STRESS 03",
-      desc: "會不斷強化自身壓力輸出，建議趁早用連段或夥伴快速推進。",
+      id: "compare", name: "比較焦慮", maxHp: 44, tag: "第 3 類壓力", icon: "⚖️",
+      desc: "會持續強化攻擊力，趁早連段或叫夥伴擊破。",
       intents: [
-        { type: "buff", amount: 2, label: "焦慮升溫（壓力 +2）" },
-        { type: "attack", dmg: 9, label: "壓力 9" },
-        { type: "debuffAttack", dmg: 7, debuff: "critic", stacks: 1, label: "壓力 7 ＋ 自我批判 1" }
+        { type: "buff", amount: 2, label: "強化（攻擊 +2）" },
+        { type: "attack", dmg: 9, label: "攻擊 9" },
+        { type: "debuffAttack", dmg: 7, debuff: "critic", stacks: 1, label: "攻擊 7 ＋ 批判 1" }
       ]
     },
     dump: {
-      id: "dump", name: "臨時加塞", maxHp: 44, tag: "STRESS 04",
-      desc: "非份內的工作突然丟來，善用「協商界線」可同時防禦與反推進。",
+      id: "dump", name: "臨時加塞", maxHp: 44, tag: "第 4 類壓力", icon: "📥",
+      desc: "塞來額外工作，用「協商界線」防禦兼反擊。",
       intents: [
-        { type: "debuffAttack", dmg: 8, debuff: "distract", stacks: 1, label: "壓力 8 ＋ 分心 1" },
-        { type: "attack", dmg: 11, label: "壓力 11" },
-        { type: "debuffAttack", dmg: 6, debuff: "ruminate", stacks: 2, label: "壓力 6 ＋ 反芻 2" }
+        { type: "debuffAttack", dmg: 8, debuff: "distract", stacks: 1, label: "攻擊 8 ＋ 分心 1" },
+        { type: "attack", dmg: 11, label: "攻擊 11" },
+        { type: "debuffAttack", dmg: 6, debuff: "ruminate", stacks: 2, label: "攻擊 6 ＋ 反芻 2" }
       ]
     },
     boss_deadline: {
-      id: "boss_deadline", name: "死線風暴", maxHp: 84, tag: "BOSS",
+      id: "boss_deadline", name: "死線風暴", maxHp: 84, tag: "首領", icon: "🌪️",
       isBoss: true,
-      desc: "期末與提案壓力的總和：交替施加負面狀態、爆發重壓與短暫喘息。",
+      desc: "交替施加負面與重擊，穩住護盾與連段即可突破。",
       intents: [
-        { type: "debuffAttack", dmg: 9, debuff: "ruminate", stacks: 2, label: "壓力 9 ＋ 反芻 2" },
-        { type: "debuffAttack", dmg: 8, debuff: "distract", stacks: 2, label: "壓力 8 ＋ 分心 2" },
-        { type: "attack", dmg: 15, label: "爆發壓力 15" },
-        { type: "buff", amount: 3, label: "短暫喘息（壓力 +3）" }
+        { type: "debuffAttack", dmg: 9, debuff: "ruminate", stacks: 2, label: "攻擊 9 ＋ 反芻 2" },
+        { type: "debuffAttack", dmg: 8, debuff: "distract", stacks: 2, label: "攻擊 8 ＋ 分心 2" },
+        { type: "attack", dmg: 15, label: "重擊 15" },
+        { type: "buff", amount: 3, label: "蓄力（攻擊 +3）" }
       ]
     }
   };
@@ -221,37 +251,37 @@
     {
       id: "ev_acr",
       title: "走廊上的好消息",
-      desc: "夥伴興沖沖告訴你：「剛才你幫忙改的那頁簡報被主管稱讚了！」你要怎麼回應？",
+      desc: "夥伴興沖沖說：「你幫忙改的那頁簡報被主管稱讚了！」怎麼回應？",
       options: [
-        { label: "具體肯定並追問細節（獲得「積極回應」卡＋心理餘裕 +5）", effect: { addCard: "r_acr", heal: 5 } },
-        { label: "簡單說句「不錯耶」趕去忙自己的（刪除 1 張基礎牌，精簡牌組）", effect: { trimStarter: true } }
+        { label: "具體肯定並追問細節（獲得「積極回應」＋ HP +5）", effect: { addCard: "r_acr", heal: 5 } },
+        { label: "簡單點頭去忙自己的（移除 1 張基礎牌）", effect: { trimStarter: true } }
       ]
     },
     {
       id: "ev_value",
       title: "晚間空檔的取捨",
-      desc: "下班／下課後意外多出 1 小時完整空檔，你打算把這份餘裕投入哪件事？",
+      desc: "意外多出 1 小時完整空檔，你打算怎麼用？",
       options: [
-        { label: "盤點真正重視的目標（花 5 餘裕，換 1 張 M 類核心牌）", effect: { dmg: 5, addRandomPillar: "M" } },
-        { label: "關機好好休息（回復心理餘裕 +10）", effect: { heal: 10 } }
+        { label: "盤點重視的目標（花 5 HP，換 1 張 M 常駐牌）", effect: { dmg: 5, addRandomPillar: "M" } },
+        { label: "關機好好休息（HP +10）", effect: { heal: 10 } }
       ]
     },
     {
       id: "ev_trim",
-      title: "放下無效的消耗習慣",
-      desc: "你注意到有些習慣牌常常卡手、推進效率低。要趁現在整理嗎？",
+      title: "整理消耗習慣",
+      desc: "有些基礎牌效率偏低，要趁現在精簡牌組嗎？",
       options: [
-        { label: "精簡掉 1 張基礎牌（降低抽到廢牌機率）", effect: { trimStarter: true, heal: 4 } },
-        { label: "改為補進 1 張 A 類任務進化牌", effect: { addRandomPillar: "A" } }
+        { label: "移除 1 張基礎牌 ＋ HP +4", effect: { trimStarter: true, heal: 4 } },
+        { label: "改補 1 張 A 任務進化牌", effect: { addRandomPillar: "A" } }
       ]
     },
     {
       id: "ev_ally",
-      title: "是否先開口請教？",
-      desc: "前面卡住的段落如果自己硬想可能要花兩倍時間。",
+      title: "卡關時要開口問嗎？",
+      desc: "卡住的段落自己硬想可能要花兩倍時間。",
       options: [
-        { label: "主動約前輩聊 15 分鐘（獲得「請教前輩」卡）", effect: { addCard: "r_mentor" } },
-        { label: "自己先拆小步硬推（獲得「專注通道」卡）", effect: { addCard: "e_channel" } }
+        { label: "約前輩聊 15 分鐘（獲得「請教前輩」）", effect: { addCard: "r_mentor" } },
+        { label: "拆小步自己推（獲得「專注通道」）", effect: { addCard: "e_channel" } }
       ]
     }
   ];

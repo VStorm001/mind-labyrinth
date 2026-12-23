@@ -220,7 +220,7 @@
       if (c.powers.long > 0) {
         const bonus = 4 * c.powers.long * removed;
         c.enemyHp = Math.max(0, c.enemyHp - bonus);
-        pushLog(run, `長期視角：淨化額外推進 ${bonus}`);
+        pushLog(run, `長期視角：淨化額外攻擊 ${bonus}`);
       }
     }
     return removed;
@@ -256,17 +256,37 @@
     const base = eDef.intents[combat.intentIdx % eDef.intents.length];
     if (base.type === "attack") {
       const dmg = base.dmg + combat.enemyStr;
-      return { ...base, dmg, label: `壓力 ${dmg}` };
+      return { ...base, dmg, totalDmg: dmg, label: `攻擊 ${dmg}` };
     }
     if (base.type === "multiAttack") {
       const dmg = base.dmg + combat.enemyStr;
-      return { ...base, dmg, label: `連擊 ${dmg}×${base.hits}` };
+      return { ...base, dmg, totalDmg: dmg * base.hits, label: `連擊 ${dmg}×${base.hits}` };
     }
     if (base.type === "debuffAttack") {
       const dmg = base.dmg + combat.enemyStr;
-      return { ...base, dmg, label: `壓力 ${dmg} ＋ ${ML.DEBUFF_INFO[base.debuff].name} ${base.stacks}` };
+      return { ...base, dmg, totalDmg: dmg, label: `攻擊 ${dmg} ＋ ${ML.DEBUFF_INFO[base.debuff].name} ${base.stacks}` };
     }
-    return { ...base };
+    return { ...base, totalDmg: 0 };
+  }
+
+  function previewIncoming(combat) {
+    const intent = getEnemyIntent(combat);
+    const allyBlock = combat.ally ? combat.ally.block : 0;
+    const allyDmg = combat.ally ? combat.ally.dmg + (combat.powers.long * 4) : 0;
+    const allyKills = combat.ally && allyDmg >= combat.enemyHp;
+    const effectiveBlock = combat.block + allyBlock;
+    const rawDmg = allyKills ? 0 : intent.totalDmg;
+    const netDmg = Math.max(0, rawDmg - effectiveBlock);
+    return {
+      intent,
+      rawDmg,
+      effectiveBlock,
+      allyBlock,
+      allyKills: Boolean(allyKills),
+      netDmg,
+      debuffName: intent.debuff ? ML.DEBUFF_INFO[intent.debuff].name : null,
+      debuffStacks: intent.stacks || 0
+    };
   }
 
   function playCard(run, cardUid) {
@@ -277,7 +297,11 @@
     const inst = c.hand[handIdx];
     const def = ML.CARDS[inst.id];
     if (!def) return { ok: false, reason: "無效卡牌" };
-    if (c.energy < def.cost) return { ok: false, reason: "精力不足" };
+    if (c.energy < def.cost) return { ok: false, reason: "能量不足" };
+
+    const beforeEnemyHp = c.enemyHp;
+    const beforeBlock = c.block;
+    const beforeHp = run.hp;
 
     c.energy -= def.cost;
     c.hand.splice(handIdx, 1);
@@ -290,12 +314,12 @@
     switch (def.id) {
       case "base_push": {
         const d = dealProgress(run, 6);
-        summary += `：推進 ${d}`;
+        summary += `：攻擊 ${d}`;
         break;
       }
       case "base_buf":
         c.block += 6;
-        summary += "：緩衝 +6";
+        summary += "：護盾 +6";
         break;
       case "p_breathe": {
         const had = c.debuffs.distract;
@@ -308,30 +332,30 @@
       case "p_notice":
         drawCards(run, 2);
         if (hasDebuff) c.block += 4;
-        summary += hasDebuff ? "：抽 2，緩衝 +4" : "：抽 2";
+        summary += hasDebuff ? "：抽 2，護盾 +4" : "：抽 2";
         break;
       case "p_attr": {
         const cl = cleanseDebuffs(run, 2);
         c.block += 6;
-        summary += cl > 0 ? `：淨化 ${cl} 層，緩衝 +6` : "：緩衝 +6";
+        summary += cl > 0 ? `：淨化 ${cl} 層，護盾 +6` : "：護盾 +6";
         break;
       }
       case "p_savor":
         c.block += 8;
         run.hp = Math.min(run.maxHp, run.hp + 4);
         drawCards(run, 1);
-        summary += "：緩衝 +8，餘裕 +4，抽 1";
+        summary += "：護盾 +8，HP +4，抽 1";
         break;
       case "e_minstep": {
         const d = dealProgress(run, 5);
         c.combo += 1;
-        summary += `：推進 ${d}，連段 +1`;
+        summary += `：攻擊 ${d}，連段 +1`;
         break;
       }
       case "e_channel": {
         const d = dealProgress(run, 5 + c.combo * 2);
         if (c.combo >= 2) drawCards(run, 1);
-        summary += `：推進 ${d}${c.combo >= 2 ? "，抽 1" : ""}`;
+        summary += `：攻擊 ${d}${c.combo >= 2 ? "，抽 1" : ""}`;
         break;
       }
       case "e_protect":
@@ -341,13 +365,13 @@
           c.debuffs.distract -= 1;
           run.stats.cleansed += 1;
         }
-        summary += "：緩衝 +6，連段 +1";
+        summary += "：護盾 +6，連段 +1";
         break;
       case "e_chain":
         if (c.combo >= 1) {
           c.energy += 1;
           c.combo += 1;
-          summary += "：精力 +1，連段 +1";
+          summary += "：能量 +1，連段 +1";
         } else {
           summary += "：連段未達 1，無額外效果";
         }
@@ -361,9 +385,9 @@
         if (c.ally) {
           c.ally.turns += 1;
           const ad = triggerAlly(run, 2);
-          summary += `：緩衝 +5，夥伴觸發 ×2（+${ad}）`;
+          summary += `：護盾 +5，夥伴觸發 ×2（攻擊 +${ad}）`;
         } else {
-          summary += "：緩衝 +5";
+          summary += "：護盾 +5";
         }
         break;
       }
@@ -371,9 +395,9 @@
         c.block += 8;
         if (intent.type === "debuffAttack" || intent.type === "debuff") {
           const d = dealProgress(run, 5);
-          summary += `：緩衝 +8，反擊推進 ${d}`;
+          summary += `：護盾 +8，反擊 ${d}`;
         } else {
-          summary += "：緩衝 +8";
+          summary += "：護盾 +8";
         }
         break;
       }
@@ -385,52 +409,52 @@
       case "m_anchor":
         c.powers.anchor += 1;
         run.stats.powersPlayed += 1;
-        summary += "：常駐啟動（每回合緩衝+4、連段+1）";
+        summary += "：常駐啟動（每回合護盾+4、連段+1）";
         break;
       case "m_long":
         c.powers.long += 1;
         run.stats.powersPlayed += 1;
-        summary += "：常駐啟動（淨化/夥伴額外推進+4）";
+        summary += "：常駐啟動（淨化/夥伴額外攻擊+4）";
         break;
       case "m_focus":
         c.powers.focus += 1;
         c.block += 4;
         run.stats.powersPlayed += 1;
-        summary += "：緩衝 +4，常駐抽牌+1、精力+1";
+        summary += "：護盾 +4，常駐抽牌+1、能量+1";
         break;
       case "a_draft": {
         const d = dealProgress(run, 6);
-        summary += `：推進 ${d}`;
+        summary += `：攻擊 ${d}`;
         break;
       }
       case "a_draft_plus": {
         const d = dealProgress(run, 11);
         c.combo += 1;
         drawCards(run, 1);
-        summary += `：推進 ${d}，連段 +1，抽 1`;
+        summary += `：攻擊 ${d}，連段 +1，抽 1`;
         break;
       }
       case "a_habit":
         c.block += 6;
-        summary += "：緩衝 +6";
+        summary += "：護盾 +6";
         break;
       case "a_habit_plus": {
         c.block += 10;
         const cl = cleanseDebuffs(run, 1);
         const d = dealProgress(run, 3);
-        summary += `：緩衝 +10，淨化 ${cl}，推進 ${d}`;
+        summary += `：護盾 +10，淨化 ${cl}，攻擊 ${d}`;
         break;
       }
       case "a_break": {
         drawCards(run, 1);
         const d = dealProgress(run, 3);
-        summary += `：抽 1，推進 ${d}`;
+        summary += `：抽 1，攻擊 ${d}`;
         break;
       }
       case "a_break_plus":
         drawCards(run, 2);
         c.energy += 1;
-        summary += "：抽 2，精力 +1";
+        summary += "：抽 2，能量 +1";
         break;
     }
 
@@ -448,12 +472,16 @@
     const evolved = checkEvolutions(run);
     pushLog(run, summary);
 
+    const enemyHpDelta = beforeEnemyHp - c.enemyHp;
+    const blockDelta = c.block - beforeBlock;
+    const hpDelta = run.hp - beforeHp;
+
     let combatWon = false;
     if (c.enemyHp <= 0) {
       combatWon = true;
       finishCombatVictory(run);
     }
-    return { ok: true, summary, evolved, combatWon };
+    return { ok: true, summary, evolved, combatWon, enemyHpDelta, blockDelta, hpDelta };
   }
 
   function finishCombatVictory(run) {
@@ -485,16 +513,17 @@
   function endTurn(run) {
     const c = run.combat;
     if (!c || run.screen !== "combat") return { ok: false };
+    const beforeHp = run.hp;
 
     // 1. 夥伴回合結束協戰
     if (c.ally) {
       const ad = triggerAlly(run, 1);
-      pushLog(run, `${c.ally.name}協戰（推進 ${ad}）`);
+      pushLog(run, `${c.ally.name}協戰（攻擊 ${ad}）`);
       c.ally.turns -= 1;
       if (c.ally.turns <= 0) c.ally = null;
       if (c.enemyHp <= 0) {
         finishCombatVictory(run);
-        return { ok: true, won: true };
+        return { ok: true, won: true, hpLost: 0 };
       }
     }
 
@@ -502,29 +531,29 @@
     const intent = getEnemyIntent(c);
     if (intent.type === "attack") {
       const taken = applyDamageToPlayer(run, intent.dmg);
-      pushLog(run, `${c.enemyName}：造成 ${taken} 壓力（擋下 ${intent.dmg - taken}）`);
+      pushLog(run, `${c.enemyName}：造成 ${taken} 傷害（擋下 ${intent.dmg - taken}）`);
     } else if (intent.type === "multiAttack") {
       let totalTaken = 0;
       for (let h = 0; h < intent.hits; h++) {
         totalTaken += applyDamageToPlayer(run, intent.dmg);
       }
-      pushLog(run, `${c.enemyName} 連擊：共受 ${totalTaken} 壓力`);
+      pushLog(run, `${c.enemyName} 連擊：共受 ${totalTaken} 傷害`);
     } else if (intent.type === "debuffAttack") {
       const taken = applyDamageToPlayer(run, intent.dmg);
       c.debuffs[intent.debuff] += intent.stacks;
-      pushLog(run, `${c.enemyName}：受 ${taken} 壓力，附加${ML.DEBUFF_INFO[intent.debuff].name}`);
+      pushLog(run, `${c.enemyName}：受 ${taken} 傷害，附加${ML.DEBUFF_INFO[intent.debuff].name}`);
     } else if (intent.type === "debuff") {
       c.debuffs[intent.debuff] += intent.stacks;
       pushLog(run, `${c.enemyName}：附加${ML.DEBUFF_INFO[intent.debuff].name} ${intent.stacks}`);
     } else if (intent.type === "buff") {
       c.enemyStr += intent.amount;
-      pushLog(run, `${c.enemyName} 升溫（壓力 +${intent.amount}）`);
+      pushLog(run, `${c.enemyName} 強化（攻擊 +${intent.amount}）`);
     }
     c.intentIdx += 1;
 
     if (run.hp <= 0) {
       run.screen = "defeat";
-      return { ok: true, defeated: true };
+      return { ok: true, defeated: true, hpLost: beforeHp };
     }
 
     // 3. 進入玩家下一回合
@@ -540,10 +569,10 @@
       const rDmg = c.debuffs.ruminate;
       run.hp = Math.max(0, run.hp - rDmg);
       c.debuffs.ruminate -= 1;
-      pushLog(run, `反芻消耗 ${rDmg} 心理餘裕`);
+      pushLog(run, `反芻扣 ${rDmg} HP`);
       if (run.hp <= 0) {
         run.screen = "defeat";
-        return { ok: true, defeated: true };
+        return { ok: true, defeated: true, hpLost: beforeHp };
       }
     }
 
@@ -554,7 +583,7 @@
     }
     drawCards(run, drawCount);
     checkEvolutions(run);
-    return { ok: true };
+    return { ok: true, hpLost: Math.max(0, beforeHp - run.hp) };
   }
 
   function enterNode(run, nodeId) {
@@ -581,11 +610,11 @@
     const notes = [];
     if (ef.heal) {
       run.hp = Math.min(run.maxHp, run.hp + ef.heal);
-      notes.push(`餘裕 +${ef.heal}`);
+      notes.push(`HP +${ef.heal}`);
     }
     if (ef.dmg) {
       run.hp = Math.max(1, run.hp - ef.dmg);
-      notes.push(`餘裕 −${ef.dmg}`);
+      notes.push(`HP −${ef.dmg}`);
     }
     if (ef.addCard) {
       addCardToDeck(run, ef.addCard);
@@ -651,6 +680,7 @@
     resolveRest,
     pickReward,
     getEnemyIntent,
+    previewIncoming,
     getCardDef,
     getDeckPillarCounts,
     randomSeedString

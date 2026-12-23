@@ -23,6 +23,8 @@
   let seenSupports = new Set();
   let seenLogs = new Set();
   let lastRoundToken = 0;
+  let lastCombatId = 0;
+  let advancingFromToken = -1;
   let handlers = {
     onRoom: () => {},
     onSupport: () => {},
@@ -49,8 +51,13 @@
     try { return localStorage.getItem(NICK_KEY) || ""; } catch { return ""; }
   }
 
+  function defaultNick() {
+    const pid = getPlayerId();
+    return `旅人-${pid.slice(-2).toUpperCase()}`;
+  }
+
   function saveNick(nick) {
-    const clean = String(nick || "").trim().slice(0, 16) || "冒險者";
+    const clean = String(nick || "").trim().slice(0, 16) || defaultNick();
     try { localStorage.setItem(NICK_KEY, clean); } catch {}
     return clean;
   }
@@ -196,24 +203,25 @@
           handlers.onRoom(null);
           return;
         }
-        const prevFloor = lastRoom?.floor;
         const prevCombat = lastRoom?.combat;
         const nextCombat = room.combat;
         lastRoom = room;
 
-        // Detect combat start / new floor enemy
-        if (nextCombat && nextCombat.roundToken === 1) {
-          const isNewEnemy = !prevCombat || prevCombat.enemyId !== nextCombat.enemyId || prevFloor !== room.floor;
-          if (isNewEnemy || lastRoundToken !== 1) {
-            lastRoundToken = 1;
+        // Detect combat start / new floor enemy via unique combatId (works identically for Host & Guests!)
+        if (room.status === "combat" && nextCombat) {
+          const cid = nextCombat.combatId || `${room.floor}_${nextCombat.enemyId}`;
+          const isNewBattle = cid !== lastCombatId;
+          if (isNewBattle) {
+            lastCombatId = cid;
+            lastRoundToken = nextCombat.roundToken || 1;
+            advancingFromToken = -1;
             handlers.onCombatStart(room);
+          } else if (nextCombat.roundToken > lastRoundToken) {
+            // Synchronized round advance from host (fires identically on Host & Guests!)
+            lastRoundToken = nextCombat.roundToken;
+            advancingFromToken = -1;
+            handlers.onRoundAdvance(room);
           }
-        }
-
-        // Detect synchronized round advance from host
-        if (nextCombat && nextCombat.roundToken > 1 && nextCombat.roundToken !== lastRoundToken) {
-          lastRoundToken = nextCombat.roundToken;
-          handlers.onRoundAdvance(room);
         }
 
         // Deliver newly arrived supports targeted at me or whole team
@@ -274,6 +282,8 @@
     seenSupports = new Set();
     seenLogs = new Set();
     lastRoundToken = 0;
+    lastCombatId = 0;
+    advancingFromToken = -1;
 
     const initial = {
       hostId: myId,
@@ -315,7 +325,10 @@
     // Mark historical supports/logs as already seen on join
     seenSupports = new Set(Object.keys(room.supports || {}));
     seenLogs = new Set(Object.keys(room.logs || {}));
-    lastRoundToken = room.combat?.roundToken || 0;
+    // Reset lastCombatId = 0 so joining an already-started combat enters it immediately!
+    lastCombatId = 0;
+    lastRoundToken = 0;
+    advancingFromToken = -1;
 
     await registerPresence(code, nick, playerHp, playerMaxHp);
     await pushLog(`${nick} 加入了隊伍`, code);
@@ -347,6 +360,8 @@
     activeCode = null;
     lastRoom = null;
     lastRoundToken = 0;
+    lastCombatId = 0;
+    advancingFromToken = -1;
     setSavedRoom("");
     handlers.onRoom(null);
   }
@@ -471,12 +486,14 @@
     const players = lastRoom?.players || {};
     const activeCount = Math.max(1, Object.values(players).filter(p => p.online !== false).length);
     const maxHp = scaleEnemyHp(enemyDef.maxHp, activeCount);
-    lastRoundToken = 1;
+    const combatId = Date.now();
+    // Do NOT pre-set lastCombatId or lastRoundToken — let Firebase echo trigger BOTH Host & Guests identically!
     const updates = {
       status: "combat",
       floor: floorIdx,
       turn: 1,
       combat: {
+        combatId,
         enemyId: enemyDef.id,
         enemyName: enemyDef.name,
         enemyHp: maxHp,
@@ -495,8 +512,11 @@
 
   async function hostAdvanceRound(enemyIntentIdx, nextTurn) {
     if (!isActive() || !isHost() || !lastRoom?.combat) return;
-    const nextToken = (lastRoom.combat.roundToken || 1) + 1;
-    lastRoundToken = nextToken;
+    const curToken = lastRoom.combat.roundToken || 1;
+    if (advancingFromToken === curToken) return; // guard against duplicate writes
+    advancingFromToken = curToken;
+    const nextToken = curToken + 1;
+    // Do NOT pre-set lastRoundToken — let Firebase echo fire onRoundAdvance identically on Host & Guests!
     const players = lastRoom.players || {};
     const updates = {
       turn: nextTurn,
@@ -506,7 +526,12 @@
     for (const pid of Object.keys(players)) {
       updates[`players/${pid}/ready`] = false;
     }
-    await db.ref(`rooms/${activeCode}`).update(updates);
+    try {
+      await db.ref(`rooms/${activeCode}`).update(updates);
+    } catch (e) {
+      advancingFromToken = -1;
+      throw e;
+    }
   }
 
   async function hostSetStatus(status, nextFloor) {
@@ -519,6 +544,7 @@
   ML.Coop = {
     getPlayerId,
     getSavedNick,
+    defaultNick,
     saveNick,
     getSavedRoom,
     getConfig,

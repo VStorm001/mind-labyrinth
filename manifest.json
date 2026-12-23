@@ -4,8 +4,8 @@
   "description": "單人回合制卡牌構築 Roguelike：將日常壓力化為隨機迷宮與敵人，以 PERMA 五大流派構築應對。",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#F4F4F2",
-  "theme_color": "#161616",
+  "background_color": "#F4ECE0",
+  "theme_color": "#2B211B",
   "orientation": "portrait-primary",
   "lang": "zh-Hant",
   "icons": [

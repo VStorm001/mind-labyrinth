@@ -20,5 +20,5 @@ python tests/verify.py
 ```
 
 ## 介面與授權
-- UI 規範參考 [hhikr/endfield-ui-skill](https://github.com/hhikr/endfield-ui-skill)
+- 美術風格：輕奇幻手繪徽章風（原創 SVG 敵人與卡牌徽章插圖）
 - 字型：`fonts/Saira.ttf`（SIL OFL 1.1，見 `fonts/Saira-OFL.txt`）

@@ -46,6 +46,9 @@
           },
           "roundToken": {
             ".validate": "newData.isNumber()"
+          },
+          "combatId": {
+            ".validate": "newData.isNumber()"
           }
         },
         "lastPlay": {

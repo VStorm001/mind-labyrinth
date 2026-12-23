@@ -1034,6 +1034,7 @@ code { font-family: var(--ef-font-mono); font-size: 12px; padding: 2px 6px; bord
   flex-direction: column;
   gap: 6px;
 }
+.ef-plate .coop-strip { margin-bottom: 12px; }
 .coop-head-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .coop-room-tag { font-family: var(--ef-font-ui); font-size: 12px; font-weight: 800; color: var(--sb-ink); }
 .coop-state { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: var(--sb-panel); border: 1.5px solid var(--sb-rule); color: var(--sb-ink-2); }

@@ -413,6 +413,35 @@
         Coop.hostAdvanceRound((room?.combat?.intentIdx || 0) + 1, (room?.turn || 1) + 1);
       }
     });
+    document.getElementById("coopHealBtn")?.addEventListener("click", () => {
+      if (!Coop?.isActive() || !run?.combat || run.screen !== "combat" || coopReady) return;
+      if (run.combat.energy < 1) {
+        toast("能量不足（需要 1 能量才能幫隊友回血）");
+        sfx("hit");
+        return;
+      }
+      const target = Coop.getLowestHpTeammate();
+      if (!target) {
+        toast("目前沒有在線隊友可支援");
+        return;
+      }
+      run.combat.energy -= 1;
+      const myName = Coop.getSavedNick() || Coop.defaultNick();
+      Coop.sendSupport("heal", 5, target.id);
+      Coop.sendSupport("shield", 3, target.id);
+      Coop.pushLog(`${myName} 花 1 能量幫 ${target.name} 回血 +5 HP 與護盾 +3`);
+      sfx("win");
+      toast(`已幫 ${target.name} 回復 HP +5 與護盾 +3！`, "win");
+      saveRun();
+      Coop.syncPlayer({
+        hp: run.hp,
+        maxHp: run.maxHp,
+        block: run.combat.block,
+        combo: run.combat.combo,
+        ready: false
+      });
+      renderAll();
+    });
   }
 
   function enterCoopCombat(room) {
@@ -457,13 +486,16 @@
     const mates = Coop.getTeammates();
     const myReady = coopReady;
     const isHost = Coop.isHost();
+    const hasOnlineMate = mates.some(m => m.online !== false);
+    const canQuickHeal = run.screen === "combat" && hasOnlineMate && !myReady && (run.combat?.energy || 0) >= 1;
     const chips = mates.map(m => {
       const onlineCls = m.online === false ? "offline" : "";
+      const lowCls = m.online !== false && (m.hp / (m.maxHp || 40)) < 0.5 ? "low-hp" : "";
       const readyBadge = m.ready ? "✓ 已就緒" : (m.online === false ? "離線" : "出牌中");
-      return `<span class="coop-mate ${onlineCls}">
+      return `<span class="coop-mate ${onlineCls} ${lowCls}">
         <span class="coop-dot ${m.online === false ? "" : "on"}"></span>
         <strong>${escapeHtml(m.name)}</strong>
-        <span class="ef-num">${m.hp}/${m.maxHp}</span>
+        <span class="ef-num">❤️${m.hp}/${m.maxHp}</span>
         <span>🛡️${m.block || 0}</span>
         <span class="coop-state ${m.ready ? "ready" : ""}">${readyBadge}</span>
       </span>`;
@@ -475,6 +507,7 @@
           <span class="coop-room-tag">👥 協力房 <strong>${escapeHtml(code)}</strong>${isHost ? "（房主）" : ""}</span>
           <span class="coop-state ${myReady ? "ready" : ""}">${myReady ? "你已準備結束回合" : "同時出牌中"}</span>
           ${needEnterBtn ? `<button id="coopEnterCombatBtn" class="coop-mini-btn" type="button">進入目前戰鬥 →</button>` : ""}
+          ${run.screen === "combat" && hasOnlineMate ? `<button id="coopHealBtn" class="coop-mini-btn heal-btn" type="button" ${canQuickHeal ? "" : "disabled"} title="花 1 能量幫血量最低的隊友回復 5 HP 與護盾 3">❤️ 幫隊友 +5HP (1⚡)</button>` : ""}
           ${myReady && run.screen === "combat" ? `<button id="coopUnreadyBtn" class="coop-mini-btn" type="button">取消準備</button>` : ""}
           ${isHost && run.screen === "combat" ? `<button id="coopForceBtn" class="coop-mini-btn" type="button" title="若隊友斷線可強制結算">強制結算</button>` : ""}
         </div>
@@ -991,16 +1024,26 @@
         if (target) {
           Coop.sendSupport("shield", 6, target.id);
           Coop.sendSupport("cleanse", 1, target.id);
-          Coop.pushLog(`${myName} 對 ${target.name} 送出「組員支援」（護盾 +6＋淨化）`);
-          toast(`已送出組員支援給 ${target.name}！`, "win");
+          Coop.sendSupport("heal", 3, target.id);
+          Coop.pushLog(`${myName} 對 ${target.name} 送出「組員支援」（護盾 +6、淨化＋HP +3）`);
+          toast(`已送出護盾、淨化與 HP +3 給 ${target.name}！`, "win");
         }
       } else if (prevDef.id === "r_acr") {
         const lp = room?.lastPlay;
         if (lp && lp.pid !== Coop.getPlayerId() && Date.now() - (lp.ts || 0) <= 15000) {
           Coop.sendSupport("acr", 4, lp.pid);
+          Coop.sendSupport("heal", 3, lp.pid);
           Engine.applySupportBuff(run, "draw", 1);
-          Coop.pushLog(`${myName} 積極回應了 ${lp.name} 的「${lp.cardName}」！雙方獲得支援`);
-          toast(`積極回應 ${lp.name}！額外抽 1 張`, "evo");
+          Engine.applySupportBuff(run, "heal", 3);
+          Coop.pushLog(`${myName} 積極回應了 ${lp.name} 的「${lp.cardName}」！雙方獲得 HP +3 與支援`);
+          toast(`積極回應 ${lp.name}！雙方 HP +3，你額外抽 1 張`, "evo");
+        }
+      } else if (prevDef.id === "p_savor") {
+        const target = Coop.getLowestHpTeammate();
+        if (target) {
+          Coop.sendSupport("heal", 5, target.id);
+          Coop.pushLog(`${myName} 分享「停留片刻」，幫 ${target.name} 回復 HP +5`);
+          toast(`已幫 ${target.name} 回復 HP +5！`, "win");
         }
       } else if (prevDef.id === "r_mentor") {
         Coop.sendSupport("team_shield", 3, "all");

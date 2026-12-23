@@ -209,6 +209,13 @@
       const cl = cleanseDebuffs(run, Math.max(1, amount || 1));
       return cl > 0 ? `淨化 ${cl} 層負面` : "目前無負面狀態";
     }
+    if (kind === "heal") {
+      const add = Math.max(0, amount || 4);
+      const before = run.hp;
+      run.hp = Math.min(run.maxHp, run.hp + add);
+      const real = run.hp - before;
+      return real > 0 ? `回復 HP +${real}` : "HP 已滿";
+    }
     if (kind === "draw") {
       drawCards(run, Math.max(1, amount || 1));
       return `抽 ${Math.max(1, amount || 1)} 張牌`;

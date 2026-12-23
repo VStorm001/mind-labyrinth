@@ -62,7 +62,7 @@
     p_savor: {
       id: "p_savor", name: "停留片刻", pillar: "P", cost: 1, type: "skill", exhaust: true,
       badge: "🛡️8 ❤️4",
-      desc: "護盾 +8，抽 1，HP +4（每場限 1 次）。",
+      desc: "護盾 +8，抽 1，HP +4（協力：低血隊友 +5 HP，限 1 次）。",
       tip: "品味練習（Savoring）：刻意保留當下的好狀態以恢復餘裕。"
     },
 
@@ -95,14 +95,14 @@
     // R 正向關係：夥伴協戰 / 界線
     r_ask: {
       id: "r_ask", name: "開口求助", pillar: "R", cost: 1, type: "ally",
-      badge: "🤝 組員",
-      desc: "召喚【組員】2 回合（自動攻擊 4＋清 1 批判）。",
+      badge: "🤝 組員 ❤️",
+      desc: "召喚【組員】2 回合（自動攻擊 4＋清 1 批判）；協力送低血隊友護盾+6、淨化與 HP+3。",
       tip: "說清楚需要什麼協助，能把單打獨鬥轉為協作。"
     },
     r_acr: {
       id: "r_acr", name: "積極回應", pillar: "R", cost: 1, type: "skill",
       badge: "🛡️5 🤝×2",
-      desc: "護盾 +5；有夥伴時立刻觸發 2 次並 +1 回合。",
+      desc: "護盾 +5；有夥伴立刻觸發 2 次並 +1 回合；協力呼應隊友再互補 HP+3。",
       tip: "Shelly Gable ACR：具體呼應對方貢獻能強化合作意願。"
     },
     r_boundary: {
@@ -200,48 +200,48 @@
   ML.ENEMIES = {
     rumination: {
       id: "rumination", name: "反覆回想", maxHp: 40, tag: "第 1 類壓力", icon: "🔁",
-      desc: "擅長疊加「反芻」扣 HP，用淨化或護盾應對。",
+      desc: "每回合幾乎都會疊加「反芻」或「自我批判」，用淨化或護盾應對。",
       intents: [
         { type: "debuffAttack", dmg: 7, debuff: "ruminate", stacks: 2, label: "攻擊 7 ＋ 反芻 2" },
-        { type: "attack", dmg: 10, label: "攻擊 10" },
-        { type: "debuffAttack", dmg: 4, debuff: "critic", stacks: 2, label: "攻擊 4 ＋ 批判 2" }
+        { type: "debuffAttack", dmg: 8, debuff: "ruminate", stacks: 2, label: "攻擊 8 ＋ 反芻 2" },
+        { type: "debuffAttack", dmg: 5, debuff: "critic", stacks: 2, label: "攻擊 5 ＋ 批判 2" }
       ]
     },
     notif: {
       id: "notif", name: "訊息轟炸", maxHp: 42, tag: "第 2 類壓力", icon: "📲",
-      desc: "製造「分心」與連擊，適合保護時段或界線卡。",
+      desc: "頻繁製造「分心」與連擊，適合保護時段或界線卡。",
       intents: [
-        { type: "debuffAttack", dmg: 6, debuff: "distract", stacks: 1, label: "攻擊 6 ＋ 分心 1" },
+        { type: "debuffAttack", dmg: 6, debuff: "distract", stacks: 2, label: "攻擊 6 ＋ 分心 2" },
         { type: "multiAttack", dmg: 4, hits: 3, label: "連擊 4×3" },
-        { type: "attack", dmg: 9, label: "攻擊 9" }
+        { type: "debuffAttack", dmg: 7, debuff: "distract", stacks: 2, label: "攻擊 7 ＋ 分心 2" }
       ]
     },
     compare: {
       id: "compare", name: "比較焦慮", maxHp: 44, tag: "第 3 類壓力", icon: "⚖️",
-      desc: "會持續強化攻擊力，趁早連段或叫夥伴擊破。",
+      desc: "強化自身攻擊並反覆施加「自我批判」，建議趁早淨化或快攻。",
       intents: [
         { type: "buff", amount: 2, label: "強化（攻擊 +2）" },
-        { type: "attack", dmg: 9, label: "攻擊 9" },
-        { type: "debuffAttack", dmg: 7, debuff: "critic", stacks: 1, label: "攻擊 7 ＋ 批判 1" }
+        { type: "debuffAttack", dmg: 8, debuff: "critic", stacks: 2, label: "攻擊 8 ＋ 批判 2" },
+        { type: "debuffAttack", dmg: 7, debuff: "critic", stacks: 2, label: "攻擊 7 ＋ 批判 2" }
       ]
     },
     dump: {
       id: "dump", name: "臨時加塞", maxHp: 44, tag: "第 4 類壓力", icon: "📥",
-      desc: "塞來額外工作，用「協商界線」防禦兼反擊。",
+      desc: "連續塞入分心與反芻壓力，用「協商界線」防禦兼反擊。",
       intents: [
-        { type: "debuffAttack", dmg: 8, debuff: "distract", stacks: 1, label: "攻擊 8 ＋ 分心 1" },
-        { type: "attack", dmg: 11, label: "攻擊 11" },
-        { type: "debuffAttack", dmg: 6, debuff: "ruminate", stacks: 2, label: "攻擊 6 ＋ 反芻 2" }
+        { type: "debuffAttack", dmg: 8, debuff: "distract", stacks: 2, label: "攻擊 8 ＋ 分心 2" },
+        { type: "debuffAttack", dmg: 9, debuff: "ruminate", stacks: 2, label: "攻擊 9 ＋ 反芻 2" },
+        { type: "debuffAttack", dmg: 6, debuff: "critic", stacks: 2, label: "攻擊 6 ＋ 批判 2" }
       ]
     },
     boss_deadline: {
       id: "boss_deadline", name: "死線風暴", maxHp: 84, tag: "首領", icon: "🌪️",
       isBoss: true,
-      desc: "交替施加負面與重擊，穩住護盾與連段即可突破。",
+      desc: "高頻施加三種負面與重擊，善用淨化、護盾與夥伴互相回血。",
       intents: [
-        { type: "debuffAttack", dmg: 9, debuff: "ruminate", stacks: 2, label: "攻擊 9 ＋ 反芻 2" },
+        { type: "debuffAttack", dmg: 9, debuff: "ruminate", stacks: 3, label: "攻擊 9 ＋ 反芻 3" },
         { type: "debuffAttack", dmg: 8, debuff: "distract", stacks: 2, label: "攻擊 8 ＋ 分心 2" },
-        { type: "attack", dmg: 15, label: "重擊 15" },
+        { type: "debuffAttack", dmg: 13, debuff: "critic", stacks: 2, label: "重擊 13 ＋ 批判 2" },
         { type: "buff", amount: 3, label: "蓄力（攻擊 +3）" }
       ]
     }

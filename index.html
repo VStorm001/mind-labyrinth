@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="light" data-ef-accent="yellow" data-ef-paper="neutral" data-ef-cut="standard" data-ef-ground="contours">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#161616" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="心智迷宮 Mind Labyrinth — 單人回合制 PERMA 卡牌構築 Roguelike，手機點擊、電腦拖曳皆順手。" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <title>心智迷宮 Mind Labyrinth — PERMA 卡牌構築</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="ef">
+  <div class="ef-contour-a" aria-hidden="true"></div>
+  <div class="ef-contour-b" aria-hidden="true"></div>
+
+  <!-- 三色條（第 1 處：畫面頂端，3px） -->
+  <div class="ef-tri-strip" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <!-- 深色命令欄 -->
+  <header class="ef-cmd-bar">
+    <div class="ef-cmd-brand">
+      <img src="./icon.svg" alt="" class="brand-logo" width="30" height="30" />
+      <div class="brand-copy">
+        <span class="ef-eyebrow cmd-eyebrow">// MIND LABYRINTH</span>
+        <h1>心智迷宮</h1>
+      </div>
+    </div>
+    <div class="ef-cmd-actions">
+      <button id="deckBtn" class="ef-cmd-btn ef-cut-sm" type="button" title="查看目前牌組與構面統計">
+        <span class="ef-num">DECK</span>
+        <span id="deckCount">10</span>
+      </button>
+      <button id="newRunBtn" class="ef-cmd-btn ef-cut-sm" type="button" title="開新迷宮或輸入種子">
+        <span>新局</span>
+      </button>
+      <button id="soundBtn" class="ef-cmd-icon ef-cut-sm" type="button" aria-label="切換音效" title="切換音效 (M)">🔊</button>
+      <button id="themeBtn" class="ef-cmd-btn ef-cut-sm" type="button" aria-label="切換淺色或深色主題">
+        <span id="themeLabel">深色</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <!-- 頂部狀態列 -->
+    <section id="runTelemetry" class="telemetry-strip" aria-label="本局狀態">
+      <div class="tel-cell">
+        <span class="tel-k">HP 餘裕</span>
+        <strong id="telHp" class="ef-num">40/40</strong>
+      </div>
+      <div class="tel-cell">
+        <span class="tel-k">FLOOR 層數</span>
+        <strong id="telFloor" class="ef-num">01/05</strong>
+      </div>
+      <div class="tel-cell">
+        <span class="tel-k">SEED 種子</span>
+        <strong id="telSeed" class="ef-num">MAZE</strong>
+      </div>
+      <div class="tel-cell">
+        <span class="tel-k">EVOLVED</span>
+        <strong id="telEvo" class="ef-num">0</strong>
+      </div>
+    </section>
+
+    <!-- 主畫面舞台（依 screen 切換：map / combat / reward / event / rest / victory / defeat） -->
+    <section id="stageRoot" class="stage-root" aria-live="polite"></section>
+  </main>
+
+  <!-- 牌組檢視彈窗 -->
+  <div id="deckModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="deckTitle">
+    <div class="ef-modal modal-wide">
+      <div class="modal-head">
+        <div>
+          <span class="ef-eyebrow">// DECK INVENTORY</span>
+          <h3 id="deckTitle">目前牌組與流派分佈</h3>
+        </div>
+        <button class="ef-close ef-cut-sm" type="button" data-close="deckModal" aria-label="關閉">×</button>
+      </div>
+      <div id="deckPillarBar" class="pillar-summary"></div>
+      <div id="deckGrid" class="deck-grid"></div>
+    </div>
+  </div>
+
+  <!-- 新局 / 種子設定彈窗 -->
+  <div id="seedModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="seedTitle">
+    <div class="ef-modal">
+      <div class="modal-head">
+        <div>
+          <span class="ef-eyebrow">// NEW RUN / SEED</span>
+          <h3 id="seedTitle">開啟新的心智迷宮</h3>
+        </div>
+        <button class="ef-close ef-cut-sm" type="button" data-close="seedModal" aria-label="關閉">×</button>
+      </div>
+      <p class="muted-text">留空會隨機生成種子；輸入與朋友相同的種子（如 <code>MAZE-4821</code>），會遇到相同的 5 層迷宮與敵人順序。</p>
+      <div class="form-row">
+        <label for="seedInput">迷宮種子（選填）</label>
+        <input id="seedInput" type="text" maxlength="14" placeholder="例如：MAZE-4821" />
+      </div>
+      <div class="modal-footer">
+        <button id="cancelSeedBtn" class="ef-btn ef-cut-btn" type="button" data-close="seedModal">取消</button>
+        <button id="confirmNewRunBtn" class="ef-btn ef-btn-primary ef-cut-btn" type="button">開始新局</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 歡迎覆蓋層（首次進入或無既有存檔時顯示） -->
+  <div id="welcomeModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+    <div class="ef-modal welcome-card">
+      <div class="ef-tri-strip" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div class="welcome-inner">
+        <span class="ef-eyebrow">// DECKBUILDING ROGUELIKE</span>
+        <h2 id="welcomeTitle" class="welcome-title">
+          心智迷宮
+          <span class="en-sub">MIND LABYRINTH │ PERMA</span>
+        </h2>
+        <div class="hatch-band" aria-hidden="true"></div>
+        <p class="welcome-desc">
+          回合制單人卡牌構築：把日常壓力具象化為 5 層迷宮與敵人。隨時切出畫面都會自動存檔，手機單手點選、電腦滑鼠拖曳皆順手。
+        </p>
+        <ul class="welcome-list">
+          <li><span class="ef-tag">P</span> 抽牌、淨化負面狀態（反芻／分心／自我批判）</li>
+          <li><span class="ef-tag">E</span> 同回合連續出牌，疊加連段倍率</li>
+          <li><span class="ef-tag">R</span> 召喚夥伴協戰與互助事件抉擇</li>
+          <li><span class="ef-tag">M</span> 2 費常駐核心牌，改寫整場戰鬥規則</li>
+          <li><span class="ef-tag">A</span> 達標後永久進化的任務型卡牌</li>
+        </ul>
+        <div class="welcome-actions">
+          <button id="startRunBtn" class="ef-btn ef-btn-primary ef-btn-lg ef-cut-btn" type="button">進入迷宮</button>
+          <button id="resumeRunBtn" class="ef-btn ef-btn-lg ef-cut-btn hidden" type="button">繼續上次進度</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="./js/data.js" defer></script>
+  <script src="./js/engine.js" defer></script>
+  <script src="./js/ui.js" defer></script>
+</body>
+</html>

@@ -536,15 +536,17 @@
   // Screen renderers
   // ---------------------------------------------------------------------------
   function renderMap(root) {
-    const curDiff = Coop?.isActive() ? (Coop.getRoom()?.difficulty || selectedDiff) : (run.difficulty || selectedDiff);
-    const canPickDiff = !Coop?.isActive() || Coop.isHost();
+    const isCoop = Boolean(Coop?.isActive());
+    const isHost = !isCoop || Coop.isHost();
+    const curDiff = isCoop ? (Coop.getRoom()?.difficulty || selectedDiff) : (run.difficulty || selectedDiff);
+    const canPickDiff = isHost;
     root.innerHTML = `
       <div class="ef-plate">
         ${renderCoopBar()}
         <div class="plate-head">
           <div>
             <span class="ef-eyebrow">第 ${run.floor + 1} 層 / 共 5 層</span>
-            <h2>選擇關卡</h2>
+            <h2>${isHost ? "選擇關卡" : "等待房主開始戰鬥"}</h2>
           </div>
           <span class="ef-tag ef-tag-active">種子 ${escapeHtml(run.seed)}</span>
         </div>
@@ -563,7 +565,7 @@
                 <div class="map-nodes">
                   ${nodes.map(n => {
                     const visited = run.visited.includes(n.id);
-                    const avail = fi === run.floor;
+                    const avail = fi === run.floor && isHost;
                     const eDef = (n.type === "combat" || n.type === "boss") ? ML.ENEMIES[n.enemyId] : null;
                     const sub = eDef
                       ? `${eDef.name}（HP ${eDef.maxHp}）`
@@ -596,6 +598,10 @@
     });
     root.querySelectorAll("[data-node]").forEach(btn => {
       btn.addEventListener("click", () => {
+        if (Coop?.isActive() && !Coop.isHost()) {
+          toast("僅房主可決定開始戰鬥");
+          return;
+        }
         sfx("click");
         if (Coop?.isActive() && Coop.isHost()) {
           const node = (run.floors[run.floor] || []).find(n => n.id === btn.dataset.node);
